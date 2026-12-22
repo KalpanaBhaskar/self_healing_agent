@@ -1,0 +1,6 @@
+id: resource_exhaustion
+signals: ["memory", "cpu", "oom", "exhaustion"]
+hypotheses: ["memory pressure exhausted the service", "CPU saturation increased queueing", "a workload change increased resource demand"]
+required_evidence: [resource_metric, capacity_record, change_record]
+tools_first: [query_logs, get_runs, list_changes]
+remediation_types: [scaling, configuration, escalation]

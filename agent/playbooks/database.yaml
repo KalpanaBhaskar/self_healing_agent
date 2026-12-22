@@ -1,0 +1,6 @@
+id: database
+signals: ["database", "deadlock", "disk", "sql"]
+hypotheses: ["a query caused lock contention", "database capacity became constrained", "a schema or migration changed"]
+required_evidence: [query_log, capacity_metric, schema_diff]
+tools_first: [query_logs, get_runs]
+remediation_types: [query, configuration, escalation]

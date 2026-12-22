@@ -1,0 +1,6 @@
+id: authentication
+signals: ["authentication", "login", "401", "403"]
+hypotheses: ["credentials expired", "a token or permission change broke access", "an identity provider became unavailable"]
+required_evidence: [auth_log, configuration_record, change_record]
+tools_first: [query_logs, list_changes]
+remediation_types: [credential_rotation, configuration, escalation]

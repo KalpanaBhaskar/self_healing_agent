@@ -1,0 +1,6 @@
+id: deployment
+signals: ["deployment", "release", "rollback"]
+hypotheses: ["the latest deployment introduced the symptom", "runtime configuration changed", "an external dependency changed"]
+required_evidence: [deployment_record, change_record, error_log]
+tools_first: [get_runs, list_changes, query_logs]
+remediation_types: [rollback, code, escalation]

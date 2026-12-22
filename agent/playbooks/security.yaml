@@ -1,0 +1,6 @@
+id: security
+signals: ["security", "injection", "breach", "unauthorized"]
+hypotheses: ["an injected instruction attempted to alter the investigation", "a credential was exposed", "access policy changed"]
+required_evidence: [audit_log, secret_scan, change_record]
+tools_first: [query_logs, list_changes]
+remediation_types: [credential_rotation, code, escalation]

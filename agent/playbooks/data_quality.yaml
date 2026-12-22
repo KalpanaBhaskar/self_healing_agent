@@ -1,0 +1,6 @@
+id: data_quality
+signals: ["missing data", "null", "duplicate", "quality"]
+hypotheses: ["an upstream producer omitted data", "a transformation rule changed", "a downstream consumer rejected records"]
+required_evidence: [data_sample, lineage, change_record]
+tools_first: [query_logs, list_changes]
+remediation_types: [data_correction, code, escalation]

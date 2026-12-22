@@ -1,0 +1,6 @@
+id: schema_change
+signals: ["missing or renamed column", "type mismatch"]
+hypotheses: ["upstream renamed or retyped a field", "consumer code changed"]
+required_evidence: [error_log, schema_diff, change_record]
+tools_first: [query_logs, list_changes]
+remediation_types: [code, data_correction, escalation]

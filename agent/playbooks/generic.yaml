@@ -1,0 +1,9 @@
+id: generic
+signals: ["unknown failure"]
+hypotheses:
+  - "the incident may be caused by a recent configuration or code change"
+  - "an upstream dependency may have changed or become unavailable"
+  - "resource pressure may explain the observed symptom"
+required_evidence: [error_log, change_record, run_record]
+tools_first: [query_logs, list_changes, get_runs]
+remediation_types: [escalation]

@@ -1,0 +1,6 @@
+id: latency
+signals: ["latency", "slow request", "timeout", "p95"]
+hypotheses: ["a dependency became slow", "resource saturation increased latency", "a recent deployment changed behavior"]
+required_evidence: [metrics, error_log, change_record]
+tools_first: [query_logs, get_runs, list_changes]
+remediation_types: [configuration, rollback, escalation]
