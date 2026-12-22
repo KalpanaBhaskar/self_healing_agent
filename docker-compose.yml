@@ -1,0 +1,13 @@
+services:
+  agent:
+    build: .
+    image: self-healing-agent
+    environment:
+      LLM_PROVIDER: groq
+      LLM_MODEL: llama-3.3-70b-versatile
+      LLM_TEMPERATURE: "0.0"
+      MAX_INVESTIGATION_LOOPS: "5"
+    volumes:
+      - ./sample_incident:/app/input:ro
+      - ./output:/app/output
+    command: ["--input", "/app/input/signal.json", "--output-dir", "/app/output"]
