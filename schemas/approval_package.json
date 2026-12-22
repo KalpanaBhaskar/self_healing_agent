@@ -1,0 +1,36 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Self-Healing Approval Package",
+  "type": "object",
+  "required": ["incident", "summary", "timeline", "rca", "hypotheses", "loops", "remediation", "flags", "decision"],
+  "properties": {
+    "incident": {
+      "type": "object",
+      "required": ["id", "real", "domain", "severity", "severity_reason", "first_component", "grouped_alerts"]
+    },
+    "summary": {
+      "type": "object",
+      "required": ["what", "why", "change", "confidence"]
+    },
+    "timeline": {"type": "array"},
+    "blast_radius": {"type": "object"},
+    "rca": {"type": "object", "required": ["symptom", "root_cause", "causal_chain", "missing_evidence"]},
+    "hypotheses": {"type": "array"},
+    "loops": {"type": "array"},
+    "remediation": {
+      "type": "object",
+      "required": ["type", "target", "patch", "status", "risks", "impacted", "validation", "rollback"],
+      "properties": {
+        "status": {"const": "PROPOSED_NOT_APPLIED"}
+      }
+    },
+    "flags": {"type": "object", "required": ["injection_attempts", "masked_fields"]},
+    "decision": {
+      "type": "object",
+      "required": ["status", "by", "comment"],
+      "properties": {
+        "status": {"enum": ["PENDING", "APPROVED", "REJECTED", "MORE_INVESTIGATION"]}
+      }
+    }
+  }
+}
