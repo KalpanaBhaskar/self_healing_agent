@@ -1,0 +1,14 @@
+{
+  "Servers": {
+    "1": {
+      "Name": "Hackathon Platform",
+      "Group": "Servers",
+      "Host": "postgres",
+      "Port": 5432,
+      "MaintenanceDB": "platform",
+      "Username": "platform_viewer",
+      "PassFile": "/tmp/platform.pgpass",
+      "SSLMode": "prefer"
+    }
+  }
+}

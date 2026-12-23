@@ -2,6 +2,7 @@ import argparse
 import asyncio
 import html
 import json
+import re
 from pathlib import Path
 
 from agent.orchestrator import run_incident_agent
@@ -74,6 +75,8 @@ async def main():
 
     signal = load_input(input_path)
     incident_id = str(signal.get("incident_id", input_path.stem))
+    if not re.fullmatch(r"[A-Za-z0-9_-][A-Za-z0-9_.-]{0,127}", incident_id):
+        raise ValueError("Use a safe filename identifier for incident_id")
     trace_path = output_dir / f"{incident_id}_trace.jsonl"
     package = await run_incident_agent(signal, str(trace_path))
 
