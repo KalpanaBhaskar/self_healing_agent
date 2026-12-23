@@ -1,0 +1,7 @@
+*
+!requirements.txt
+!*.py
+!datasets/
+!datasets/*.json
+!datasets/*.py
+**/__pycache__

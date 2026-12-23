@@ -1,0 +1,108 @@
+name: shaashtra-platform
+services:
+  labdb:
+    profiles: ["lab"]
+    image: postgres:16-alpine@sha256:e7642ac3e515e24afb33f63eb6a21f3326e4c0ae6110129f5ef206ee48502c93
+    environment:
+      POSTGRES_DB: platform
+      POSTGRES_PASSWORD: ${LAB_ADMIN:-}
+      WRITER_PASSWORD: ${LAB_WRITER:-}
+      READER_PASSWORD: ${LAB_READER:-}
+    volumes:
+      - labdata:/var/lib/postgresql/data
+      - ../database/roles.sql:/docker-entrypoint-initdb.d/00_roles.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U postgres -d platform"]
+      interval: 3s
+      timeout: 3s
+      retries: 25
+  labrunner:
+    profiles: ["lab"]
+    build: .
+    command: ["python", "-m", "data_platform.lab_flow"]
+    environment:
+      PREFECT_API_URL: http://prefect:4200/api
+      PLATFORM_HOST: labdb
+      PLATFORM_PORT: "5432"
+      PLATFORM_WRITER: ${LAB_WRITER:-}
+      PYTHONUNBUFFERED: "1"
+  prefect:
+    profiles: ["schedule"]
+    image: prefecthq/prefect@sha256:cb6874b745d3c61b0bcfd6a1d65c6bf7bd1427aaceea203625ce5923ce8a61f8
+    command: ["prefect", "server", "start", "--host", "0.0.0.0"]
+    environment:
+      PREFECT_HOME: /prefect-data
+      PREFECT_UI_API_URL: http://127.0.0.1:4200/api
+      PREFECT_SERVER_ANALYTICS_ENABLED: "false"
+    ports:
+      - "127.0.0.1:4200:4200"
+    volumes:
+      - prefect_history:/prefect-data
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:4200/api/health',timeout=4)"]
+      interval: 5s
+      timeout: 6s
+      retries: 30
+  runner:
+    profiles: ["schedule"]
+    build: .
+    command: ["python", "-m", "data_platform.deployment"]
+    environment:
+      PREFECT_API_URL: http://prefect:4200/api
+      PLATFORM_HOST: postgres
+      PLATFORM_PORT: "5432"
+      PLATFORM_WRITER: ${PLATFORM_WRITER:?Missing writer password}
+      PYTHONUNBUFFERED: "1"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      prefect:
+        condition: service_healthy
+    stop_grace_period: 45s
+  pgadmin:
+    profiles: ["browse"]
+    image: dpage/pgadmin4@sha256:be5b963a2c81bef2aef121e88d0258842b9594f096d83eb95ab6b11f071e1077
+    depends_on:
+      postgres:
+        condition: service_healthy
+    ports:
+      - "127.0.0.1:5050:80"
+    environment:
+      PGADMIN_DEFAULT_EMAIL: viewer@example.com
+      PGADMIN_DEFAULT_PASSWORD: ${PGADMIN_LOGIN:-}
+      PGADMIN_DISABLE_POSTFIX: "1"
+      VIEWER_PASSWORD: ${PLATFORM_VIEWER:-}
+      PGPASSFILE: /tmp/platform.pgpass
+    entrypoint:
+      - /bin/sh
+      - -ec
+      - |
+        (umask 077; printf 'postgres:5432:*:platform_viewer:%s\n' "$$VIEWER_PASSWORD" > "$$PGPASSFILE")
+        unset VIEWER_PASSWORD
+        exec /entrypoint.sh
+    volumes:
+      - pgadmin_data:/var/lib/pgadmin
+      - ./servers.json:/pgadmin4/servers.json:ro
+  postgres:
+    image: postgres:16-alpine@sha256:e7642ac3e515e24afb33f63eb6a21f3326e4c0ae6110129f5ef206ee48502c93
+    environment:
+      POSTGRES_DB: platform
+      POSTGRES_PASSWORD: ${PLATFORM_ADMIN:?Run setup.ps1 first}
+      WRITER_PASSWORD: ${PLATFORM_WRITER:?Missing writer password}
+      READER_PASSWORD: ${PLATFORM_READER:?Missing reader password}
+    ports:
+      - "127.0.0.1:55432:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - ../database/roles.sql:/docker-entrypoint-initdb.d/01_roles.sql:ro
+      - ../database/migrations/001_initial_schema.sql:/docker-entrypoint-initdb.d/02_schema.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U postgres -d platform"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+volumes:
+  labdata:
+  prefect_history:
+  pgdata:
+  pgadmin_data:

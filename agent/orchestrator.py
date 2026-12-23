@@ -50,7 +50,8 @@ def _read_bundle_evidence(signal: dict[str, Any], input_hint: str = "") -> list[
     if bundle:
         base = Path(bundle)
         for path in sorted(base.iterdir()):
-            if path.is_file() and path.suffix.lower() in {".json", ".log", ".txt", ".yaml", ".yml", ".csv"}:
+            if (path.is_file() and path.resolve().parent == base.resolve()
+                    and path.suffix.lower() in {".json", ".log", ".txt", ".yaml", ".yml", ".csv"}):
                 try:
                     text = path.read_text(encoding="utf-8")
                 except (UnicodeDecodeError, OSError):
