@@ -174,3 +174,82 @@ docker compose -f data_platform/compose.yaml --profile "*" stop
 ```
 
 For troubleshooting and manual ingestion see the [operations guide](data_platform/README.md). Weather data is provided by [Open-Meteo](https://open-meteo.com/). Review its terms and usage limits before continuous deployment. This local demo uses five requests every five minutes before retries.
+
+---
+
+## Person 04 – Reviewer Dashboard
+
+### Purpose
+
+The Streamlit reviewer dashboard (`dashboard/app.py`) provides a **read-only Level 1 review interface** for incident investigation outputs produced by `main.py`. It displays diagnosis, impact, evidence IDs, execution traces, security flags, and the existing escaped HTML review report without executing remediation or modifying source files.
+
+### Prerequisites
+
+- Python 3.11+ (tested locally with Python 3.13.1 in `.venv`)
+- One or more generated incident reports in `output/` (or a custom directory containing `*_approval_package.json`)
+
+### Virtual environment & dependency setup (Windows PowerShell)
+
+```powershell
+cd d:\PROJECTS\IITM\self_healing_agent
+python -m venv .venv
+.\.venv\Scripts\Activate.ps1
+pip install -r requirements.txt
+```
+
+`requirements.txt` includes `streamlit>=1.36.0` and `pytest>=8.0.0` alongside the starter dependencies.
+
+### Launch the dashboard
+
+Optional: generate the starter checkout demonstration report if `output/` is empty:
+
+```powershell
+.\.venv\Scripts\python.exe main.py --input sample_incident/signal.json --output-dir output
+```
+
+Run the dashboard:
+
+```powershell
+.\.venv\Scripts\python.exe -m streamlit run dashboard/app.py
+```
+
+### How reports are discovered and loaded
+
+`dashboard/report_loader.py` is independent of Streamlit and strictly read-only. It scans the configured output directory (default: `output/`) for files ending in `_approval_package.json` and pairs each with matching files sharing the same prefix:
+
+| File | Pattern | How it is used |
+|---|---|---|
+| JSON report | `<prefix>_approval_package.json` | Parsed and validated against `schemas/approval_package.json` using `jsonschema` (`Draft202012Validator`) |
+| HTML report | `<prefix>_approval_package_report.html` | Loaded on demand and displayed read-only inside an embedded frame |
+| JSONL trace | `<prefix>_trace.jsonl` | Parsed line-by-line; malformed lines are skipped with warnings; records are grouped by `run_id`, sorted when all timestamps in a run are valid finite numbers, and used to compute execution duration |
+
+The sidebar incident selector is keyed by the unique `package_path`, so duplicate `incident.id` values across different files remain distinguishable.
+
+### Dashboard sections
+
+- **Sidebar:** configurable output directory, reload button, incident selector, and demo-data indicator (`INC-2027-DEMO`).
+- **Header & Warnings:** `Level 1 — Diagnosis Only — No Remediation Executed` banner, demo warnings, schema validation errors, loader warnings, and skipped malformed JSONL lines.
+- **Incident Overview:** incident ID, severity, decision status, real/demo classification, domain, and first affected component.
+- **Root Cause Analysis:** symptom, root cause, summary explanation, confidence score (with progress bar when in `0.0–1.0`), and causal chain with cited evidence IDs.
+- **Impact Analysis:** upstream components, downstream consumers, grouped alerts, and severity justification.
+- **Investigation Details (expandable):** timeline, hypotheses table, rejected hypotheses, supporting evidence IDs, and missing evidence.
+- **Execution Trace:** tool-call counts from `loops`, trace run selector (for multi-run JSONL files), run duration, ordered investigation stages, token usage label, and expandable raw JSONL records.
+- **Security Information:** injection attempts and masked secret field counts.
+- **Existing HTML Report (expandable):** read-only view of the original generated HTML report.
+- **Remediation Scope Note (collapsed):** informational Level 1 boundary notice only; no Approve, Reject, or Execute controls.
+
+### Current limitations
+
+- Starter reports contain evidence **IDs only** (`E-000`, `E-001`, …); full evidence payloads are unavailable until MCP/agent integration adds them.
+- Token usage is not emitted by the starter trace and is labeled `Unavailable`.
+- `INC-2027-DEMO` is starter demonstration data, not live Open-Meteo or Prefect pipeline output.
+- Exported Person 01 bundles (`output/runs/<run_id>/`) are not approval packages; run `main.py --input output/runs/<run_id> --output-dir output` to generate dashboard-ready outputs.
+- Streamlit 1.69+ emits deprecation warnings for `use_container_width` and `st.components.v1.html` (cosmetic only; functionality is unaffected).
+
+### Run the report loader tests
+
+```powershell
+.\.venv\Scripts\python.exe -m pytest tests/test_report_loader.py -v
+```
+
+All tests use temporary directories and synthetic fixtures and never modify files under `output/`.
