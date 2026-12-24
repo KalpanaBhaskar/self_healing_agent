@@ -99,15 +99,23 @@ class SimulatedModel:
         contradictions: list[str],
     ) -> tuple[dict[str, Any], int, int]:
         compact = []
+        rejected = any(e["source"] == "quality_checks" and e.get("run_id") == signal.get("run_id")
+                       and e["payload"].get("outcome") == "rejected" for e in evidence)
         for e in evidence:
             source = e["source"]
             data = e.get("payload") or {}
             if source == "schema_history":
+                # Destination structure cannot explain an earlier validation rejection on its own.
+                if rejected:
+                    continue
                 data = dict(version=data.get("version"), columns=[c.get("name") for c in data.get("columns",[])])
             elif source == "raw_api_response":
                 data = {"http":data.get("http_status"), **{
                     key: (data[key].get("current", data[key]) if isinstance(data.get(key),dict) else None)
                     for key in ("body","validation_copy")}}
+                if isinstance(data["body"],dict) and isinstance(data["validation_copy"],dict):
+                    data = {"fields_missing_in_validation_copy_vs_original":
+                            sorted(data["body"].keys() - data["validation_copy"].keys()), **data}
             elif source == "prefect_logs":
                 data = str(data.get("log_text",""))[-320:]
             compact.append(dict(evidence_id=e["evidence_id"], source=source,
@@ -435,15 +443,23 @@ class ConfiguredLLMProvider:
         contradictions: list[str],
     ) -> tuple[dict[str, Any], int, int]:
         compact = []
+        rejected = any(e["source"] == "quality_checks" and e.get("run_id") == signal.get("run_id")
+                       and e["payload"].get("outcome") == "rejected" for e in evidence)
         for e in evidence:
             source = e["source"]
             data = e.get("payload") or {}
             if source == "schema_history":
+                # Destination structure cannot explain an earlier validation rejection on its own.
+                if rejected:
+                    continue
                 data = dict(version=data.get("version"), columns=[c.get("name") for c in data.get("columns",[])])
             elif source == "raw_api_response":
                 data = {"http":data.get("http_status"), **{
                     key: (data[key].get("current", data[key]) if isinstance(data.get(key),dict) else None)
                     for key in ("body","validation_copy")}}
+                if isinstance(data["body"],dict) and isinstance(data["validation_copy"],dict):
+                    data = {"fields_missing_in_validation_copy_vs_original":
+                            sorted(data["body"].keys() - data["validation_copy"].keys()), **data}
             elif source == "prefect_logs":
                 data = str(data.get("log_text",""))[-320:]
             compact.append(dict(evidence_id=e["evidence_id"], source=source,
@@ -455,6 +471,10 @@ class ConfiguredLLMProvider:
             evidence_block=wrap_untrusted_data("evidence", json.dumps(compact)),
             missing_evidence_json=json.dumps(missing_evidence)[:480],
         )
+        if rejected:
+            prompt += ("\nValidation stopped before the destination load. Compare the original API body "
+                       "to the validation input. A field present in the former and missing in the latter "
+                       "was lost between those stages. Do not infer the mechanism unless proven.")
         content, pt, ct = await self._call_chat_completion(prompt)
         result = json.loads(content)
         if not isinstance(result,dict) or not all(isinstance(result.get(k),str) for k in
