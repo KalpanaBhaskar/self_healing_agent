@@ -43,6 +43,7 @@ _SECRET_PATTERNS: list[tuple[str, re.Pattern[str], str]] = [
         re.compile(r"\beyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\b"),
         "[REDACTED:JWT]",
     ),
+    ("groq_api_key", re.compile(r"gsk_[A-Za-z0-9_-]{20,}"), "[REDACTED:API_KEY]"),
     (
         "openai_or_sk_key",
         re.compile(r"\b(?:sk|pk|rk)-[A-Za-z0-9_-]{16,}\b"),

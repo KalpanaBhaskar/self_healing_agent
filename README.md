@@ -1,26 +1,109 @@
-# SHAASTRA 2027 | Self-healing data platform
+# SHAASTRA 2027 | Level 1 incident investigation
 
-This Level 1 demo investigates failed pipeline runs and prepares evidence for a human reviewer. Start with the [recording guide](DEMO.md) or see [platform operations](data_platform/README.md).
+Five weather pipelines run on a five-minute schedule. When a recorded load fails, the reviewer gathers evidence, asks **Groq** for a classification and causal explanation, checks the claims and produces a report for a human operator. The live reviewer requires Groq. Offline unit tests still use fixtures and mock providers.
 
-## Run the platform
+[Recording walkthrough](DEMO.md) · [Platform operations](data_platform/README.md) · [Groq console](https://console.groq.com/keys)
 
-Open Docker Desktop in Linux container mode. From PowerShell in the repository on the `codex/integration` branch, run
+## Start from a fresh checkout
 
-```powershell
+Use Windows PowerShell, Git, Docker Desktop with Linux containers and a recent Docker Compose v2 with environment-backed secrets. Internet access is needed for weather data, Groq and initial image downloads.
+
+~~~powershell
+git clone --branch main https://github.com/KalpanaBhaskar/self_healing_agent.git
+cd self_healing_agent
+notepad .env
+~~~
+
+In the repository root, save one line `GROQ_API_KEY=your_key_here` with your own key. Alternatively set the Windows user variable GROQ_API_KEY. Never commit or record the key. The process variable takes priority, then the root file, then the Windows user setting. The separate `data_platform/.env` holds generated database and pgAdmin credentials. Keep it with the database volumes.
+
+~~~powershell
 .\Start-Demo.ps1
 .\Check-Demo.ps1
-```
+.\Check-Demo.ps1 -Rehearse -RequireGroq
+~~~
 
-Allow one five-minute schedule on first launch. Open [Current](http://127.0.0.1:8501) for investigations, [Prefect](http://127.0.0.1:4200) for flow history and [pgAdmin](http://localhost:5050) for tables. Run `.\Check-Demo.ps1 -Rehearse` to exercise all four lab runs and check the new diagnoses and citations. See [DEMO.md](DEMO.md) for shutdown and recovery.
+Allow one schedule on a fresh machine. The first check reads status. Rehearsal makes four Chennai requests and uses Groq quota. Expect two deliberate failed runs between two successful ones. A pass requires fresh reports for both failures, matching Groq model usage, verified diagnoses, resolved citations and read-only flags.
 
-## How a failure reaches the dashboard
+| Open | What to inspect |
+|---|---|
+| [Current](http://127.0.0.1:8501) | Scheduled city history and Weather Lab incidents. Present hides the city cards. |
+| [Prefect](http://127.0.0.1:4200) | Flow and task states, duration, retries and logs. Match the run ID and timestamp. |
+| [pgAdmin](http://localhost:5050) | PostgreSQL tables and restricted views. Credentials stay in the platform environment file. |
 
-1. **Platform** — The runner requests Open-Meteo observations for five cities every five minutes. Prefect tracks execution states and logs. PostgreSQL stores raw responses, checks, processed readings and run metadata. The on-demand lab uses a separate database.
-2. **Detection and evidence** — The review service polls recent database runs every three seconds. A failed run triggers detection and a SQLite alert. The in-process adapter reads PostgreSQL evidence with restricted credentials and queries Prefect logs. A failure before the run is recorded may go undetected.
-3. **Diagnosis** — LangGraph retrieves evidence and checks candidate causes against the same run. The demo uses deterministic logic and a simulated model. It does not call a hosted LLM or remote MCP server. New sources need their own ingestion, validation and evidence mappings.
-4. **Review** — Select a failed run to inspect the diagnosis, competing explanations, evidence and trace. The service keeps JSON approval packages, JSONL traces and HTML reports in `output/integrated/`. The agent cannot apply repairs. The lab controller restores the test conditions.
+## Live data flow
 
-### Where the data lives
+~~~mermaid
+flowchart LR
+    A[Prefect scheduler] --> B[Five city runs]
+    B --> C[Open-Meteo]
+    C --> D[Raw bytes and HTTP attempts]
+    D --> E{Validation passes?}
+    E -->|Yes| F[Processed readings]
+    E -->|No| G[Quarantine]
+    B --> H[Run and task metadata]
+    F --> H
+    G --> H
+    H --> I[Read-only reviewer]
+    J[Prefect logs] --> I
+~~~
+
+The weather runner stores the original response before validation. A successful HTTP request alone cannot prove the load succeeded. Prefect controls when work starts. PostgreSQL preserves the operational facts the agent checks.
+
+## From signal to report
+
+~~~mermaid
+flowchart TD
+    A[Live or lab run marked failed] --> B[Detector and SQLite alert ledger]
+    B --> C[LangGraph gathers initial evidence]
+    C --> D[Groq classification]
+    D --> E[Select playbook and test hypotheses]
+    E --> F[Retrieve run facts and comparisons]
+    F --> G[Groq drafts cited causal chain]
+    G --> H{Verification}
+    H -->|More evidence within budget| E
+    H -->|Invalid citation within budget| G
+    H -->|Stop| I[Corroborate against run records]
+    I --> J[Report and trace for human review]
+    G -->|Provider unavailable| K[Show error and retry]
+~~~
+
+- **Monitoring** polls roughly every three seconds, reads up to 180 recent records per database, checks Prefect states and deduplicates alerts by symptom. The integrated trigger is a finished failed database run. The latest scheduled run per city raises a warning after 10 minutes running, 15 minutes without a new start, or a source observation older than 30 minutes at ingestion. Warnings are separate from diagnosis. A worker that stops before recording a failure can require manual inspection.
+- **Evidence** comes from a local read-only adapter, PostgreSQL views and the Prefect API. The agent has no lab controls. It does not need a remote MCP server.
+- **Reasoning** uses Groq's OpenAI-compatible endpoint and `openai/gpt-oss-20b`. Selected signal fields, excerpts of masked operational evidence, timeline and hypotheses leave the machine. Use only data approved for external processing. Model calls consume account quota. Avoid sensitive content in logs.
+- **Verification** checks evidence IDs, unsupported claims and deployment attribution. For column changes and missing fields, local cross-checks can replace the model draft with a precise finding derived from observed facts. Trace records the draft. Evidence score is a coverage heuristic. No automatic repair is executed.
+- **Review** shows Overview, Evidence, Hypotheses and Trace. Check the provider on the individual report. Old reports retain their original model even after a restart. Download report exports JSON. Generated JSON, HTML, trace JSONL, SQLite memory and checkpoints stay in `output/integrated/`.
+
+## Isolated failure lab
+
+~~~mermaid
+flowchart LR
+    A[Operator] --> B[Weather Lab flow]
+    B --> C[Live Chennai response]
+    C --> D[Separate lab database]
+    D --> E{Test case}
+    E -->|Schema| F[Loader refers to renamed column]
+    E -->|Quality| G[Validation copy lacks humidity]
+    E -->|Healthy| H[Successful load]
+    F --> I[Failure investigation]
+    G --> I
+    I --> J[Human reviews evidence]
+~~~
+
+The controller restores the test condition. A subsequent healthy run checks recovery. The main database is independent.
+
+## Operations and troubleshooting
+
+| Symptom | Action |
+|---|---|
+| Missing key or HTTP 401 | Replace the root key locally, then run `.\Start-Demo.ps1 -ReviewOnly` with the platform running. |
+| HTTP 404 | Check model access at [Groq models](https://console.groq.com/docs/models). Set `$env:GROQ_MODEL` to an available JSON-capable model and restart the reviewer. |
+| HTTP 429 | Wait for quota to reset. The reviewer retries with backoff. Avoid repeated rehearsals. |
+| No report | Check `docker logs --tail 40 self_healing_agent-review-1` and Prefect. A provider error does not produce a simulated report. |
+| Weather HTTP errors | Check Scheduled and the source response. Repeat the lab only when the upstream service is healthy. |
+
+**Scope.** The supplied live adapter is weather-specific. Adding a source requires ingestion, quality rules and mappings into the evidence contract. For a new failure class add a playbook under `agent/playbooks/`, expose the required read-only evidence and test against both positive and negative examples. The standalone detector supports more signal types than the running reviewer. Broad unseen-incident coverage, automatic repairs and production load capacity are outside this rehearsal.
+
+## Where the data lives
 
 | PostgreSQL object | What it answers |
 |---|---|

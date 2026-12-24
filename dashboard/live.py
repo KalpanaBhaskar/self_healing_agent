@@ -14,11 +14,12 @@ from urllib.parse import urlsplit
 import httpx
 
 from adapters.platform import connect, rows, PlatformClient
-from agent.config import AgentConfig
+from agent.config import AgentConfig, ModelConfig
 from agent.orchestrator import run_incident_agent
 from dashboard.compat import compatible
 from dashboard.report_loader import load_incident_bundle
 from main import write_html_report
+from monitoring.health import warnings_for_schedule
 from monitoring.detector import AlertWriter, detect
 
 ROOT = Path("output/integrated")
@@ -31,7 +32,9 @@ writer = AlertWriter(ROOT/"alerts", ROOT/"ledger.sqlite3")
 def snapshot(source):
     with connect(source) as db:
         return rows(db, """SELECT DISTINCT ON (run_id) run_id,partition_key,started_at,
-           finished_at,status,task,http_status,duration_ms,deployed_sha
+           finished_at,status,task,http_status,duration_ms,deployed_sha,
+           (SELECT max(m.source_age_seconds)::int FROM observability.metrics m
+            WHERE m.run_id=recent.run_id) AS source_age_seconds
            FROM (SELECT * FROM observability.run_evidence WHERE dataset_id='weather'
            ORDER BY started_at DESC LIMIT 180) recent ORDER BY run_id,attempt DESC""")
 
@@ -69,6 +72,21 @@ async def investigate(source, row, candidate):
 
 async def poll():
     retry = {}
+    jobs = {}
+    failures = {}
+    async def review(args):
+        rid = args[1]["run_id"]
+        try:
+            await investigate(*args)
+            failures.pop(rid, None)
+        except Exception as exc:
+            retry[rid] = time.monotonic()+90
+            reason = str(exc) if str(exc).startswith("Model HTTP ") else type(exc).__name__
+            failures[rid] = f"{rid[:8]}: {reason}. Retrying in 90s"
+            logging.warning("Investigation failed: %s", failures[rid])
+        finally:
+            jobs.pop(rid, None)
+
     while True:
         errors, runs, pending = [], [], []
         try:
@@ -94,15 +112,13 @@ async def poll():
                 errors.append(source+" database unavailable")
         runs.sort(key=lambda r:r["started_at"],reverse=True)
         reports = sorted(ROOT.glob("*_approval_package.json"),key=lambda f:f.stat().st_mtime,reverse=True)
-        state.update(runs=runs,reports=[p.name.split("_")[0] for p in reports[:80]],
+        errors.extend(warnings_for_schedule(runs))
+        errors.extend(list(failures.values())[-3:])
+        state.update(provider=ModelConfig().provider, model=ModelConfig().model_name, runs=runs,reports=[p.name.split("_")[0] for p in reports[:80]],
                      errors=errors,checked=datetime.now(timezone.utc))
-        for args in sorted(pending,key=lambda a:a[1]["started_at"],reverse=True)[:5]:
-            try:
-                await investigate(*args)
-            except Exception:
-                retry[args[1]["run_id"]] = time.monotonic()+60
-                logging.exception("Investigation failed")
-                errors.append("Investigation retry pending")
+        if pending and not jobs:
+            args = max(pending, key=lambda a:a[1]["started_at"])
+            jobs[args[1]["run_id"]] = asyncio.create_task(review(args))
         await asyncio.sleep(3)
 
 
@@ -137,5 +153,9 @@ class Handler(BaseHTTPRequestHandler):
 
 
 if __name__=="__main__":
+    from agent.llm import build_model_provider
+    if ModelConfig().provider != "groq":
+        raise RuntimeError("Live reviewer requires Groq")
+    build_model_provider(ModelConfig())
     threading.Thread(target=lambda:asyncio.run(poll()),daemon=True).start()
     ThreadingHTTPServer(("0.0.0.0",8501),Handler).serve_forever()

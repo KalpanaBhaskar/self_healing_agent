@@ -1,6 +1,9 @@
 .git
 .env
 **/.env
+**/.env.*
+agent/memory/
+reports/
 tests/platform/
 __pycache__
 *.pyc

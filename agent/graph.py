@@ -1134,10 +1134,11 @@ def build_investigation_graph(deps: GraphDependencies):
                 failure_class, first_comp, root_cause, support = finding
                 domain = "schema" if first_comp == "load" else "data_quality"
                 immediate_failure = root_cause
-                causal_chain_objs = [dict(step=1, component=first_comp, role="cause",
+                causal_chain_objs = [dict(step=1, component=first_comp, role="root_cause",
                     description=root_cause, evidence_ids=[e["evidence_id"] for e in support])]
                 refs = causal_chain_objs[0]["evidence_ids"]
-                status = "confirmed" if (not verification.get("contradictions") and
+                status = "confirmed" if (verification.get("passed") and not verification.get("unsupported_claims") and
+                         not verification.get("contradictions") and
                          not verification.get("invalid_citations") and
                          set(refs).issubset(evidence_ids)) else "uncertain"
                 supporting_hyps = [dict(id="observed", statement=root_cause, status="supported",

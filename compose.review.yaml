@@ -7,8 +7,12 @@ services:
       LIVE_READER: ${PLATFORM_READER:?Start the platform first}
       LAB_READER: ${LAB_READER:?Start the lab first}
       PREFECT_API_URL: http://prefect:4200/api
-      RCA_MODEL_PROVIDER: simulated
+      RCA_MODEL_PROVIDER: groq
+      RCA_MODEL_NAME: ${GROQ_MODEL:-openai/gpt-oss-20b}
+      RCA_MODEL_API_KEY_ENV: GROQ_API_KEY
       PYTHONUNBUFFERED: "1"
+    secrets:
+      - groq_key
     ports: ["127.0.0.1:8501:8501"]
     volumes:
       - ./output/integrated:/app/output/integrated
@@ -22,3 +26,6 @@ networks:
   platform:
     external: true
     name: shaashtra-platform_default
+secrets:
+  groq_key:
+    environment: GROQ_API_KEY

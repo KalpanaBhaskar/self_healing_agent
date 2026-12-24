@@ -33,7 +33,7 @@ function render(){
  if(!r){$("detail").innerHTML=`<h2>No ${filter==="lab"?"lab":"scheduled"} runs yet</h2><p>Waiting for the next flow. This page refreshes automatically.</p>`;return}
  const p=report
  const header=`<div class="flex"><span class="kicker">${env(r)} &nbsp; / &nbsp; ${esc(r.partition_key)}</span><div class="grow"></div>${state(r)}${p?tag(p.status==="confirmed"?"Cause confirmed":title(p.status),p.status==="confirmed"?"":"gold"):""}</div>`
- const meta=`<div class="muted">${date(r.started_at)} · ${time(r.started_at)} local &nbsp; / &nbsp; Run ${esc(selected.slice(0,8))} &nbsp; / &nbsp; ${esc(title(r.task))}</div>`
+ const meta=`<div class="muted">${date(r.started_at)} · ${time(r.started_at)} local &nbsp; / &nbsp; Run ${esc(selected.slice(0,8))} &nbsp; / &nbsp; ${esc(title(r.task))}${p?" / Report: "+esc(p.usage.model_provider)+" / "+esc(p.usage.model_name)+" / "+esc(p.usage.total_tokens)+" tokens":""}</div>`
  if(!p){$("detail").innerHTML=header+`<h2>${r.status==="failed"?"Investigating failure…":r.status==="running"?"In progress":"Run completed"}</h2>`+meta+`<div class="finding"><p>${r.status==="failed"?"Collecting evidence and comparing alternative explanations.":r.status==="running"?"Waiting for task results.":"The pipeline completed without a recorded failure."}</p></div>`+fact(1,"HTTP response",r.http_status||"Pending")+fact(2,"Request duration",r.duration_ms?`${r.duration_ms} ms`:"Pending")+fact(3,"Prefect state",r.prefect||"Outside recent run window")+details("Run record",r);return}
  const titles={schema_contract_change:"Database schema mismatch",data_quality_source_anomaly:"Missing field at validation",api_rate_limit_dependency:"Upstream request failure"}
  const stats=[["Evidence score",Math.round(100*p.confidence)+"%"],["Evidence",p.evidence.length],["Tool calls",p.usage.tool_calls],["Investigation",Number(p.usage.duration_seconds).toFixed(2)+" s"]]
@@ -63,6 +63,7 @@ async function refresh(){
  try{
  const resp=await fetch("/api/status");model=await resp.json()
  const stale=!model.checked||Date.now()-Date.parse(model.checked)>30000
+ document.querySelector(".mode").textContent="Read-only / "+model.provider+" / "+model.model
  $("clock").textContent=`Updated ${time(model.checked)} local  ·  Five-minute schedule  ·  Bars show recent runs`
  const live=model.runs.filter(r=>r.environment==="live")
  const cities=[...new Set(live.map(r=>r.partition_key))].sort()

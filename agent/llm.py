@@ -4,8 +4,11 @@ and optional real approved LLM adapters.
 
 from __future__ import annotations
 
+import asyncio
 import json
 import os
+from pathlib import Path
+from agent.security import mask_sensitive_text
 from typing import Any, Protocol
 
 from agent.config import ModelConfig
@@ -73,7 +76,7 @@ class SimulatedModel:
         playbook_summary: str,
     ) -> tuple[dict[str, Any], int, int]:
         prompt = CLASSIFY_PROMPT_TEMPLATE.format(
-            signal_json=json.dumps(signal),
+            signal_json=json.dumps({k:signal.get(k) for k in ("signal","task","partition_key","pipeline")}),
             evidence_block=wrap_untrusted_data("evidence", evidence_text[:1500]),
             playbooks_summary=playbook_summary,
         )
@@ -95,11 +98,26 @@ class SimulatedModel:
         timeline: list[dict[str, Any]],
         contradictions: list[str],
     ) -> tuple[dict[str, Any], int, int]:
+        compact = []
+        for e in evidence:
+            source = e["source"]
+            data = e.get("payload") or {}
+            if source == "schema_history":
+                data = dict(version=data.get("version"), columns=[c.get("name") for c in data.get("columns",[])])
+            elif source == "raw_api_response":
+                data = {"http":data.get("http_status"), **{
+                    key: (data[key].get("current", data[key]) if isinstance(data.get(key),dict) else None)
+                    for key in ("body","validation_copy")}}
+            elif source == "prefect_logs":
+                data = str(data.get("log_text",""))[-320:]
+            compact.append(dict(evidence_id=e["evidence_id"], source=source,
+                run="incident" if e.get("run_id")==signal.get("run_id") else "comparison",
+                excerpt=json.dumps(data,default=str)[:420]))
         prompt = DIAGNOSE_PROMPT_TEMPLATE.format(
             hypotheses_json=json.dumps(hypotheses[:5]),
             timeline_json=json.dumps(timeline[:10]),
             evidence_block=wrap_untrusted_data("evidence", json.dumps(evidence[:8])[:2500]),
-            missing_evidence_json=json.dumps(missing_evidence),
+            missing_evidence_json=json.dumps(missing_evidence)[:480],
         )
 
         feats = comparison.get("failed_error_features") or {}
@@ -338,17 +356,22 @@ class ConfiguredLLMProvider:
         self.provider_name = config.provider
         self.model_name = config.model_name
         self._api_key = os.getenv(config.api_key_env)
+        if config.provider == "groq":
+            secret = Path("/run/secrets/groq_key")
+            self._api_key = secret.read_text().strip() if secret.exists() else os.getenv("GROQ_API_KEY")
         if not self._api_key:
             raise RuntimeError(
                 f"Model provider '{config.provider}' requested, but environment variable "
                 f"'{config.api_key_env}' is not set. Set RCA_MODEL_PROVIDER=simulated for offline testing."
             )
-        self._fallback = SimulatedModel(config)
 
     async def _call_chat_completion(self, user_prompt: str) -> tuple[str, int, int]:
         import httpx
 
         base_url = (self.config.base_url or "https://api.openai.com/v1").rstrip("/")
+        if self.provider_name == "groq":
+            base_url = "https://api.groq.com/openai/v1"
+        user_prompt = mask_sensitive_text(user_prompt)[0]
         payload = {
             "model": self.config.model_name,
             "temperature": self.config.temperature,
@@ -359,10 +382,20 @@ class ConfiguredLLMProvider:
                 {"role": "user", "content": user_prompt},
             ],
         }
+        if self.provider_name == "groq" and self.model_name.startswith("openai/gpt-oss"):
+            payload["reasoning_effort"] = "low"
         headers = {"Authorization": f"Bearer {self._api_key}", "Content-Type": "application/json"}
         async with httpx.AsyncClient(timeout=45.0) as client:
-            resp = await client.post(f"{base_url}/chat/completions", json=payload, headers=headers)
-            resp.raise_for_status()
+            for attempt in range(3):
+                resp = await client.post(f"{base_url}/chat/completions", json=payload, headers=headers)
+                if resp.status_code != 429 or attempt == 2 or "retry-after" not in resp.headers:
+                    break
+                delay = float(resp.headers["retry-after"])
+                if delay > 65:
+                    break
+                await asyncio.sleep(max(2, delay + 1))
+            if resp.is_error:
+                raise RuntimeError(f"Model HTTP {resp.status_code}")
             data = resp.json()
         content = data["choices"][0]["message"]["content"]
         usage = data.get("usage") or {}
@@ -377,12 +410,15 @@ class ConfiguredLLMProvider:
         playbook_summary: str,
     ) -> tuple[dict[str, Any], int, int]:
         prompt = CLASSIFY_PROMPT_TEMPLATE.format(
-            signal_json=json.dumps(signal),
-            evidence_block=wrap_untrusted_data("evidence", evidence_text[:2000]),
+            signal_json=json.dumps({k:signal.get(k) for k in ("signal","task","partition_key","pipeline")}),
+            evidence_block=wrap_untrusted_data("evidence", evidence_text[:800]),
             playbooks_summary=playbook_summary,
         )
         content, pt, ct = await self._call_chat_completion(prompt)
-        return json.loads(content), pt, ct
+        result = json.loads(content)
+        if not isinstance(result,dict) or not isinstance(result.get("failure_class"),str):
+            raise ValueError("Invalid model classification")
+        return result, pt, ct
 
     async def synthesize_rca(
         self,
@@ -398,14 +434,34 @@ class ConfiguredLLMProvider:
         timeline: list[dict[str, Any]],
         contradictions: list[str],
     ) -> tuple[dict[str, Any], int, int]:
+        compact = []
+        for e in evidence:
+            source = e["source"]
+            data = e.get("payload") or {}
+            if source == "schema_history":
+                data = dict(version=data.get("version"), columns=[c.get("name") for c in data.get("columns",[])])
+            elif source == "raw_api_response":
+                data = {"http":data.get("http_status"), **{
+                    key: (data[key].get("current", data[key]) if isinstance(data.get(key),dict) else None)
+                    for key in ("body","validation_copy")}}
+            elif source == "prefect_logs":
+                data = str(data.get("log_text",""))[-320:]
+            compact.append(dict(evidence_id=e["evidence_id"], source=source,
+                run="incident" if e.get("run_id")==signal.get("run_id") else "comparison",
+                excerpt=json.dumps(data,default=str)[:420]))
         prompt = DIAGNOSE_PROMPT_TEMPLATE.format(
-            hypotheses_json=json.dumps(hypotheses),
-            timeline_json=json.dumps(timeline),
-            evidence_block=wrap_untrusted_data("evidence", json.dumps(evidence)[:4000]),
-            missing_evidence_json=json.dumps(missing_evidence),
+            hypotheses_json=json.dumps([h.get("statement","")[:120] for h in hypotheses]),
+            timeline_json=json.dumps([(t.get("timestamp"),t.get("component")) for t in timeline[:5]]),
+            evidence_block=wrap_untrusted_data("evidence", json.dumps(compact)),
+            missing_evidence_json=json.dumps(missing_evidence)[:480],
         )
         content, pt, ct = await self._call_chat_completion(prompt)
-        return json.loads(content), pt, ct
+        result = json.loads(content)
+        if not isinstance(result,dict) or not all(isinstance(result.get(k),str) for k in
+            ("root_cause","symptom","immediate_failure")) or not isinstance(result.get("causal_chain"),list):
+            raise ValueError("Invalid model diagnosis")
+        result["causal_chain"] = [CausalStep.model_validate(x).model_dump() for x in result["causal_chain"]]
+        return result, pt, ct
 
 
 def build_model_provider(config: ModelConfig) -> ModelProvider:

@@ -43,12 +43,18 @@ Already retrieved evidence:
 """
 
 DIAGNOSE_PROMPT_TEMPLATE = """Synthesize a structured Level 1 Root Cause Analysis from verified evidence only.
+Distinguish source data, intermediate validation inputs and destination columns. Do not
+attribute a validation rejection to a schema change unless the evidence connects them.
 Separate:
 - symptom (what triggered the alert)
 - immediate_failure (what failed right before the alert)
 - root_cause (underlying defect or condition)
 - downstream_effects (impacted downstream consumers)
 
+Return only a JSON object with string fields symptom, immediate_failure and root_cause,
+and causal_chain, an array of objects with step (integer starting at 1), component (string),
+role (one of root_cause, trigger, immediate_failure, symptom, downstream_effect),
+description (string), evidence_ids (array of exact ID strings). If unsure, say what is missing.
 Every causal_chain step MUST include valid evidence_ids from the retrieved evidence set.
 Never invent an evidence_id or blame a commit if get_deployed_version evidence is missing.
 
