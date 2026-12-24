@@ -1,0 +1,79 @@
+failure_class: sql_transformation_error
+display_name: SQL or Transformation Error
+domain: sql_transformation
+description: >
+  Invalid SQL statement, syntax error, broken join/aggregation, division by zero,
+  or malformed database transformation query executed during transform/load.
+default_severity_hint: high
+symptoms:
+  - task_failure
+  - transform_failure
+  - sql_error
+  - stale_data
+  - zero_rows
+indicators:
+  keywords:
+    - syntax error
+    - sql syntax
+    - invalid sql
+    - programmingerror
+    - database error
+    - division by zero
+    - group by
+    - aggregate function
+    - cast failed
+    - invalid input syntax
+    - operator does not exist
+    - sqlstate
+    - query failed
+    - near "
+    - parse error
+    - unexpected token
+possible_causes:
+  - id: invalid_sql_syntax_or_expression
+    statement: Deployed transformation contains invalid SQL syntax or an invalid expression/clause.
+    required_evidence:
+      - get_task_logs
+    optional_evidence:
+      - get_raw_response
+      - get_deployed_version
+      - get_commit_diff
+  - id: faulty_aggregation_or_cast
+    statement: SQL aggregation, GROUP BY clause, type cast, or arithmetic operation fails at runtime.
+    required_evidence:
+      - get_task_logs
+      - get_raw_response
+    optional_evidence:
+      - get_deployed_version
+      - get_commit_diff
+  - id: broken_join_or_filter
+    statement: Transformation query produces incorrect or failed relational join/filter execution.
+    required_evidence:
+      - get_task_logs
+    optional_evidence:
+      - get_deployed_version
+      - get_commit_diff
+required_evidence:
+  - get_task_logs
+optional_evidence:
+  - get_raw_response
+  - get_deployed_version
+  - get_commit_diff
+investigation_steps:
+  - Retrieve task logs and isolate the failing SQL error class, location, and message.
+  - Compare the failed transformation execution with a healthy baseline run.
+  - Retrieve the raw API response to verify input payload integrity and freshness.
+  - Retrieve deployed version metadata and commit diff when available to link the defect to deployed code.
+  - Separate immediate database rejection from downstream stale-table impact.
+supporting_conditions:
+  - Task logs contain SQL syntax, query execution, invalid cast, aggregation, or SQLSTATE failure.
+  - Raw source response is valid and consistent with healthy baseline runs.
+  - Commit diff (when available) modifies SQL query text corresponding to the failing execution.
+rejection_conditions:
+  - Logs indicate missing table/column from an external schema change rather than malformed SQL logic.
+  - Logs indicate Python key/attribute lookup failure prior to SQL execution.
+  - Logs indicate permission denied, connection refused, or HTTP rate-limiting errors.
+missing_evidence_impact:
+  get_deployed_version: Cannot confirm which commit introduced the failing SQL; explicitly avoid blaming a specific commit and reduce confidence.
+  get_commit_diff: Cannot cite exact changed SQL lines; rely only on observed execution logs and flag missing diff.
+  get_raw_response: Cannot fully rule out malformed input values triggering a cast/arithmetic error.

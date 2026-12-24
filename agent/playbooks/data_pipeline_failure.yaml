@@ -1,0 +1,71 @@
+failure_class: data_pipeline_failure
+display_name: Data Pipeline Failure
+domain: pipeline
+description: >
+  Orchestration or execution failure where a scheduled flow/job stalls,
+  misses its run window, crashes mid-execution, or loses worker execution.
+default_severity_hint: high
+symptoms:
+  - task_failure
+  - missed_run
+  - stalled_run
+  - stale_data
+  - worker_unavailable
+  - retry_exhausted
+indicators:
+  keywords:
+    - task failed
+    - worker stopped
+    - crashed
+    - heartbeat
+    - retry limit
+    - stalled
+    - missed schedule
+    - flow run failed
+    - executor lost
+    - timeout waiting for worker
+possible_causes:
+  - id: worker_outage
+    statement: Execution worker or scheduler process stopped before completing the task.
+    required_evidence:
+      - get_task_logs
+    optional_evidence:
+      - get_deployed_version
+      - get_commit_diff
+  - id: upstream_task_exception
+    statement: An unhandled runtime exception aborted the task prior to data load.
+    required_evidence:
+      - get_task_logs
+      - get_raw_response
+    optional_evidence:
+      - get_deployed_version
+      - get_commit_diff
+  - id: scheduling_gap
+    statement: Pipeline run missed its scheduled window or remained stuck in pending state.
+    required_evidence:
+      - get_task_logs
+    optional_evidence:
+      - get_deployed_version
+required_evidence:
+  - get_task_logs
+optional_evidence:
+  - get_raw_response
+  - get_deployed_version
+  - get_commit_diff
+investigation_steps:
+  - Retrieve task logs for the failed run and verify exact execution state and retries.
+  - Compare task lifecycle and timestamps against a healthy baseline run.
+  - Check whether raw source data was fetched prior to the failure.
+  - Check deployed version and commit diff if execution failed right after a code change.
+  - Confirm whether downstream tables stopped refreshing as a result.
+supporting_conditions:
+  - Task log records stalled, missed, crashed, or worker-lost execution state.
+  - Healthy baseline run completed the same task stage within expected duration.
+  - Downstream freshness SLA is breached or rows were not loaded.
+rejection_conditions:
+  - Logs show the task completed successfully with valid loaded row counts.
+  - Failure is directly attributable to an invalid query syntax or missing field in source payload.
+  - Failure is an external HTTP 429 or upstream API timeout before task logic began.
+missing_evidence_impact:
+  get_deployed_version: Cannot confirm whether a recent deployment triggered the execution failure; lower confidence and avoid blaming any commit.
+  get_task_logs: Cannot confirm exact abort point or worker state; mark diagnosis inconclusive.

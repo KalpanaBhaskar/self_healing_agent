@@ -1,0 +1,74 @@
+failure_class: infra_config_change
+display_name: Infrastructure or Configuration Change
+domain: infra_config
+description: >
+  Infrastructure outage, stopped database/container dependency, environment variable
+  or configuration change causing connection refusal, port mismatch, or runtime failure.
+default_severity_hint: high
+symptoms:
+  - task_failure
+  - connection_refused
+  - service_unavailable
+  - config_drift
+  - stale_data
+indicators:
+  keywords:
+    - connection refused
+    - econnrefused
+    - could not connect to server
+    - operationalerror
+    - connection reset
+    - broken pipe
+    - host unreachable
+    - port
+    - config
+    - configuration
+    - environment variable
+    - missing env
+    - container exited
+    - oomkilled
+    - disk full
+    - timeout connecting
+possible_causes:
+  - id: stopped_dependency_service
+    statement: Required database or infrastructure container/service stopped or became unreachable.
+    required_evidence:
+      - get_task_logs
+    optional_evidence:
+      - get_deployed_version
+      - get_commit_diff
+  - id: invalid_runtime_configuration
+    statement: Configuration value, endpoint URL, port, or environment variable changed incompatibly.
+    required_evidence:
+      - get_task_logs
+      - get_deployed_version
+    optional_evidence:
+      - get_commit_diff
+  - id: resource_exhaustion
+    statement: Infrastructure ran out of memory, disk, or connection pool capacity.
+    required_evidence:
+      - get_task_logs
+    optional_evidence:
+      - get_deployed_version
+required_evidence:
+  - get_task_logs
+optional_evidence:
+  - get_raw_response
+  - get_deployed_version
+  - get_commit_diff
+investigation_steps:
+  - Inspect task logs for connection refusal, resource limit, or configuration error signals.
+  - Compare timestamps and target endpoints against a healthy baseline run.
+  - Check whether upstream source API fetch succeeded prior to the infrastructure error.
+  - Inspect deployed version and commit diff if configuration files changed.
+  - Record blast radius on downstream tables and consumers.
+supporting_conditions:
+  - Logs report connection refused, database unreachable, missing configuration, or resource exhaustion.
+  - Healthy baseline run connected cleanly to the same dependency.
+rejection_conditions:
+  - Logs show a successful database connection followed by SQL syntax or schema mismatch error.
+  - Logs show HTTP 429 or upstream API timeout while database remained healthy.
+  - Logs show Python KeyError or validation error on payload contents.
+missing_evidence_impact:
+  get_deployed_version: Cannot confirm whether a configuration or deployment rollout triggered the outage.
+  get_commit_diff: Cannot inspect configuration diff; report missing evidence clearly.

@@ -1,0 +1,66 @@
+failure_class: gcp_service_degradation
+display_name: GCP Service Degradation or Misconfiguration
+domain: gcp_cloud
+description: >
+  Cloud service outage, quota exhaustion, misconfigured cloud resource, BigQuery/GCS/IAM
+  cloud error, or regional degradation. Full GCP diagnosis requires authorized cloud evidence.
+default_severity_hint: high
+symptoms:
+  - cloud_error
+  - task_failure
+  - quota_exceeded
+  - service_unavailable
+  - stale_data
+indicators:
+  keywords:
+    - bigquery
+    - gcs
+    - google cloud
+    - gcp
+    - cloud run
+    - cloud sql
+    - pubsub
+    - vertex
+    - iam policy
+    - quota exceeded
+    - resource exhausted
+    - service unavailable
+    - 503 service
+    - cloud logging
+    - audit event
+possible_causes:
+  - id: gcp_project_misconfiguration
+    statement: Project-level cloud configuration, dataset/bucket setting, or IAM binding is misconfigured.
+    required_evidence:
+      - get_task_logs
+    optional_evidence:
+      - get_deployed_version
+      - get_commit_diff
+  - id: gcp_quota_or_service_degradation
+    statement: Cloud API quota exhaustion or regional service degradation blocked pipeline execution.
+    required_evidence:
+      - get_task_logs
+    optional_evidence:
+      - get_raw_response
+required_evidence:
+  - get_task_logs
+optional_evidence:
+  - get_raw_response
+  - get_deployed_version
+  - get_commit_diff
+investigation_steps:
+  - Examine task logs for GCP error codes, resource identifiers, and quota messages.
+  - Check whether authorized cloud evidence (service incidents, audit logs, job history) is available.
+  - Distinguish project-level misconfiguration from public service degradation.
+  - Explicitly declare evidence gap when cloud-side logs or audit events are unavailable.
+supporting_conditions:
+  - Logs reference GCP services, quotas, cloud job IDs, or regional degradation.
+  - Authorized cloud logs/audit events corroborate resource state or outage window.
+rejection_conditions:
+  - Logs show purely local database, Python, or third-party HTTP API failure without cloud involvement.
+missing_evidence_impact:
+  cloud_logs: Public GCP status alone cannot establish project-level misconfiguration; mark uncertainty clearly and list required authorized cloud evidence.
+  get_deployed_version: Cannot confirm if a cloud deployment or IaC commit preceded the failure.
+notes: >
+  Local evaluation environments cannot fully simulate authorized GCP project-level misconfiguration.
+  Always state the cloud evidence gap instead of guessing.

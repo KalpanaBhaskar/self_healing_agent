@@ -1,0 +1,74 @@
+failure_class: auth_permissions_connectivity
+display_name: Authentication, Permissions, and Connectivity
+domain: auth_connectivity
+description: >
+  Access denied, revoked database privilege, expired/invalid credentials, TLS/network
+  connectivity loss, or firewall/routing rejection preventing read or write operations.
+default_severity_hint: high
+symptoms:
+  - task_failure
+  - permission_denied
+  - auth_failure
+  - connection_error
+  - stale_data
+indicators:
+  keywords:
+    - permission denied
+    - insufficient privilege
+    - access denied
+    - unauthorized
+    - forbidden
+    - authentication failed
+    - invalid credentials
+    - expired token
+    - revoke
+    - "401"
+    - "403"
+    - ssl
+    - tls
+    - dns resolution
+    - network unreachable
+    - eacces
+    - not authorized
+    - role
+possible_causes:
+  - id: revoked_db_privilege
+    statement: Pipeline database role lost required INSERT/UPDATE/SELECT privilege on target object.
+    required_evidence:
+      - get_task_logs
+    optional_evidence:
+      - get_deployed_version
+      - get_commit_diff
+  - id: expired_or_invalid_credential
+    statement: Authentication token, password, or key expired or failed validation.
+    required_evidence:
+      - get_task_logs
+    optional_evidence:
+      - get_deployed_version
+  - id: network_or_tls_connectivity
+    statement: Network path, DNS resolution, firewall, or TLS negotiation failed between components.
+    required_evidence:
+      - get_task_logs
+    optional_evidence:
+      - get_raw_response
+required_evidence:
+  - get_task_logs
+optional_evidence:
+  - get_raw_response
+  - get_deployed_version
+  - get_commit_diff
+investigation_steps:
+  - Inspect task logs for exact authorization, privilege, credential, or network failure message.
+  - Ensure any tokens, passwords, or secrets in logs are masked before analysis and reporting.
+  - Compare with a healthy baseline run to confirm when access stopped working.
+  - Verify whether raw source data was fetched cleanly before the write/auth failure occurred.
+  - Check deployed version and configuration changes if available.
+supporting_conditions:
+  - Logs explicitly report permission denied, insufficient privilege, HTTP 401/403, or authentication failure.
+  - Healthy baseline run succeeded with the same task and target object.
+rejection_conditions:
+  - Logs report SQL syntax error, missing column, or Python KeyError after authentication succeeded.
+  - Logs report HTTP 429 rate-limit response from an external data provider.
+missing_evidence_impact:
+  get_deployed_version: Cannot confirm whether a code or config rollout rotated credentials or roles.
+  get_raw_response: Cannot fully verify whether upstream fetch succeeded before permission failure.

@@ -1,0 +1,15 @@
+# Person 03 (AI Investigation and Diagnosis) module dependencies.
+# Keep separate from root requirements.txt (owned by Person 4).
+langgraph>=0.2.0
+langgraph-checkpoint-sqlite>=2.0.0
+aiosqlite>=0.20.0
+pydantic>=2.7.0
+PyYAML>=6.0.0
+networkx>=3.0
+pytest>=8.0.0
+pytest-asyncio>=0.23.0
+
+# Optional: enable real LLM provider adapters when an approved model key is configured.
+# langchain-core>=0.3.0
+# langchain-openai>=0.2.0
+# langchain-google-genai>=2.0.0
