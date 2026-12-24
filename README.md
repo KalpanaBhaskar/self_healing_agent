@@ -2,7 +2,7 @@
 
 Five weather pipelines run on a five-minute schedule. When a recorded load fails, the reviewer gathers evidence, asks **Groq** for a classification and causal explanation, checks the claims and produces a report for a human operator. The live reviewer requires Groq. Offline unit tests still use fixtures and mock providers.
 
-[Recording walkthrough](DEMO.md) · [Platform operations](data_platform/README.md) · [Groq console](https://console.groq.com/keys)
+[Platform operations](data_platform/README.md) · [Groq console](https://console.groq.com/keys)
 
 ## Start from a fresh checkout
 

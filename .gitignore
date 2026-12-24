@@ -50,3 +50,10 @@ reports/
 Thumbs.db
 .vscode/
 .idea/
+
+# Local presentation and planning notes
+/DEMO.md
+/STARTER_CODE_REFERENCE.md
+/OPEN_METEO_PLATFORM.md
+/PERSON_1_PLAN.md
+/TEAM_SPLIT.md
