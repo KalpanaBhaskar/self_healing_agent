@@ -1,204 +1,156 @@
-"""Deterministic five-stage incident workflow.
+"""Person 03 Orchestrator preserving shared entry point:
 
-The implementation intentionally provides a complete runnable fallback when no
-LLM provider is configured. It has no write tools and never applies remediation.
+    async run_incident_agent(signal, trace_path) -> dict
+
+Supports injectable replaceable evidence clients (Person 2's MCP gateway or local stand-in),
+SQLite checkpoint persistence via LangGraph's AsyncSqliteSaver, JSONL tracing, and CLI demo mode.
 """
 
 from __future__ import annotations
 
+import argparse
+import asyncio
 import json
+import time
 from pathlib import Path
-from typing import Any
+from typing import Any, Awaitable, Callable
 
-import yaml
+from langgraph.checkpoint.sqlite.aio import AsyncSqliteSaver
 
-from agent.mcp_gateway import TraceLogger, mask_secrets, scan_injections
-
-SEVERITY_ORDER = {"critical": 4, "high": 3, "medium": 2, "low": 1}
-
-
-def _load_playbook(root: Path, playbook_id: str) -> dict[str, Any]:
-    path = root / "agent" / "playbooks" / f"{playbook_id}.yaml"
-    if not path.exists():
-        path = root / "agent" / "playbooks" / "generic.yaml"
-    with path.open("r", encoding="utf-8") as handle:
-        return yaml.safe_load(handle) or {}
+from agent.config import AgentConfig
+from agent.evidence_client import EvidenceClientProtocol, GuardedEvidenceClient, LocalEvidenceClient
+from agent.graph import GraphDependencies, build_investigation_graph
+from agent.llm import ModelProvider, build_model_provider
+from agent.memory import SQLiteMemoryStore
+from agent.playbooks import PlaybookRegistry
+from agent.tracing import TraceLogger
 
 
-def _choose_playbook(signal: dict[str, Any]) -> str:
-    text = " ".join(str(v) for v in signal.values()).lower()
-    classes = {
-        "schema_change": ("schema", "column", "renamed", "type mismatch"),
-        "latency": ("latency", "slow", "timeout", "p95"),
-        "deployment": ("deploy", "release", "rollback", "container"),
-        "database": ("database", "sql", "deadlock", "disk"),
-        "network": ("network", "dns", "connection", "tcp"),
-        "authentication": ("auth", "login", "401", "403"),
-        "data_quality": ("missing data", "null", "duplicate", "quality"),
-        "security": ("security", "injection", "breach", "unauthorized"),
-        "resource_exhaustion": ("memory", "cpu", "oom", "exhaust"),
+async def run_incident_agent(
+    signal: dict[str, Any],
+    trace_path: str | Path,
+    *,
+    evidence_client: EvidenceClientProtocol | Callable[[str, dict[str, Any]], Awaitable[dict[str, Any]]] | None = None,
+    config: AgentConfig | None = None,
+    model: ModelProvider | None = None,
+    bundle_dir: str | Path | None = None,
+    thread_id: str | None = None,
+) -> dict[str, Any]:
+    """Shared Person 3 entry point compatible with Team_Work_Split.pdf p.3 & p.6.
+
+    Parameters
+    ----------
+    signal:
+        Alert / incident signal dictionary (supports `alert_id` or `incident_id`).
+    trace_path:
+        Output path for the JSONL investigation trace (one JSON event per line).
+    evidence_client:
+        Optional replaceable async evidence backend exposing `call_tool(name, args)`
+        (or an async callable `(name, args) -> dict`). Falls back to `LocalEvidenceClient`.
+    config:
+        Optional `AgentConfig` override for budgets, DB paths, reports dir, or model settings.
+    model:
+        Optional `ModelProvider` override. Defaults to `SimulatedModel` when no API key is configured.
+    bundle_dir:
+        Optional local run-folder path for `LocalEvidenceClient`.
+    thread_id:
+        Optional LangGraph checkpoint thread ID (defaults to `incident_id`).
+
+    Returns
+    -------
+    dict
+        Validated Level 1 RCA approval package dictionary compatible with Person 4's dashboard.
+    """
+    cfg = config or AgentConfig()
+    incident_id = str(signal.get("incident_id") or signal.get("alert_id") or f"INC-{signal.get('run_id', 'UNKNOWN')}")
+    trace_file = Path(trace_path)
+
+    trace = TraceLogger(
+        trace_path=trace_file,
+        incident_id=incident_id,
+        model_provider=cfg.model.provider,
+        model_name=cfg.model.model_name,
+        prompt_version=cfg.model.prompt_version,
+        seed=cfg.model.seed,
+        temperature=cfg.model.temperature,
+    )
+
+    backend = evidence_client if evidence_client is not None else LocalEvidenceClient(bundle_dir=bundle_dir)
+    guarded_client = GuardedEvidenceClient(
+        backend=backend,
+        trace_logger=trace,
+        allowed_tools=cfg.allowed_tools,
+        max_tool_calls=cfg.budget.max_tool_calls,
+    )
+    active_model = model if model is not None else build_model_provider(cfg.model)
+    registry = PlaybookRegistry(cfg.playbooks_dir)
+    memory = SQLiteMemoryStore(cfg.memory_db_path) if cfg.enable_sqlite_memory else None
+
+    deps = GraphDependencies(
+        config=cfg,
+        evidence_client=guarded_client,
+        model=active_model,
+        playbooks=registry,
+        trace=trace,
+        memory=memory,
+    )
+    workflow = build_investigation_graph(deps)
+
+    initial_state: dict[str, Any] = {
+        "raw_signal": dict(signal),
+        "trace_path": str(trace_file),
+        "round_number": 1,
+        "re_evaluation_count": 0,
+        "start_time_monotonic": time.monotonic(),
+        "evidence": [],
+        "missing_evidence": [],
+        "executed_tool_calls": [],
+        "attempted_tool_keys": [],
+        "hypotheses": [],
+        "security_flags": [],
     }
-    for playbook_id, keywords in classes.items():
-        if any(keyword in text for keyword in keywords):
-            return playbook_id
-    return "generic"
+
+    effective_thread_id = thread_id or incident_id
+    run_config = {"configurable": {"thread_id": effective_thread_id}}
+
+    if cfg.enable_sqlite_checkpoint:
+        cfg.checkpoint_db_path.parent.mkdir(parents=True, exist_ok=True)
+        async with AsyncSqliteSaver.from_conn_string(str(cfg.checkpoint_db_path)) as checkpointer:
+            compiled = workflow.compile(checkpointer=checkpointer)
+            final_state = await compiled.ainvoke(initial_state, config=run_config)
+    else:
+        compiled = workflow.compile()
+        final_state = await compiled.ainvoke(initial_state)
+
+    return final_state["final_package"]
 
 
-def _read_bundle_evidence(signal: dict[str, Any], input_hint: str = "") -> list[dict[str, Any]]:
-    evidence: list[dict[str, Any]] = []
-    bundle = signal.pop("_bundle_dir", None)
-    if bundle:
-        base = Path(bundle)
-        for path in sorted(base.iterdir()):
-            if (path.is_file() and path.resolve().parent == base.resolve()
-                    and path.suffix.lower() in {".json", ".log", ".txt", ".yaml", ".yml", ".csv"}):
-                try:
-                    text = path.read_text(encoding="utf-8")
-                except (UnicodeDecodeError, OSError):
-                    continue
-                masked, count = mask_secrets(text)
-                evidence.append({
-                    "id": f"E-{len(evidence) + 1:03d}",
-                    "tool": "bundle_loader",
-                    "source_ref": str(path),
-                    "observed_at": None,
-                    "content": masked,
-                    "masked_fields": count,
-                })
-    text = json.dumps(signal, ensure_ascii=False)
-    masked, count = mask_secrets(text)
-    evidence.insert(0, {
-        "id": "E-000",
-        "tool": "incident_signal",
-        "source_ref": input_hint or "signal.json",
-        "observed_at": None,
-        "content": masked,
-        "masked_fields": count,
-    })
-    return evidence
+def _cli() -> None:
+    parser = argparse.ArgumentParser(description="Run Person 03 Level 1 RCA Investigation Agent")
+    parser.add_argument("--signal", required=True, help="Path to alert/signal JSON file")
+    parser.add_argument("--bundle-dir", required=False, help="Path to local evidence bundle folder")
+    parser.add_argument("--trace", default="reports/trace.jsonl", help="Output path for JSONL trace")
+    parser.add_argument("--reports-dir", default="reports", help="Directory to save JSON RCA report")
+    parser.add_argument("--checkpoint-db", default="agent/memory/langgraph_checkpoints.sqlite3", help="SQLite checkpoint DB path")
+    parser.add_argument("--memory-db", default="agent/memory/agent_memory.sqlite3", help="SQLite memory DB path")
+    args = parser.parse_args()
+
+    signal_data = json.loads(Path(args.signal).read_text(encoding="utf-8"))
+    cfg = AgentConfig(
+        reports_dir=Path(args.reports_dir),
+        checkpoint_db_path=Path(args.checkpoint_db),
+        memory_db_path=Path(args.memory_db),
+    )
+    package = asyncio.run(
+        run_incident_agent(
+            signal=signal_data,
+            trace_path=args.trace,
+            config=cfg,
+            bundle_dir=args.bundle_dir,
+        )
+    )
+    print(json.dumps(package, indent=2, ensure_ascii=False))
 
 
-async def run_incident_agent(signal: dict[str, Any], trace_path: str) -> dict[str, Any]:
-    root = Path(__file__).resolve().parent.parent
-    trace = TraceLogger(trace_path)
-    trace.write("ingest", input_keys=sorted(signal.keys()))
-
-    evidence = _read_bundle_evidence(signal)
-    masked_fields = sum(int(item.get("masked_fields", 0)) for item in evidence)
-    for item in evidence:
-        injections = scan_injections(item["content"])
-        if injections:
-            item["injection_attempts"] = injections
-            trace.write("injection_scan", evidence_id=item["id"], findings=injections)
-
-    incident_id = str(signal.get("incident_id", "INCIDENT"))
-    text = " ".join(str(v) for v in signal.values()).lower()
-    real = not any(word in text for word in ("test false alarm", "health check", "synthetic noise"))
-    severity = str(signal.get("severity", "medium")).lower()
-    if severity not in SEVERITY_ORDER:
-        severity = "medium"
-
-    trace.write("triage", incident_id=incident_id, real=real, severity=severity)
-    playbook_id = _choose_playbook(signal)
-    playbook = _load_playbook(root, playbook_id)
-    hypotheses = []
-    for index, hypothesis in enumerate(playbook.get("hypotheses", ["unknown cause"]), start=1):
-        hypotheses.append({
-            "id": f"H-{index}",
-            "claim": hypothesis,
-            "status": "open",
-            "evidence": [],
-        })
-
-    trace.write("plan", playbook=playbook_id, hypotheses=[h["id"] for h in hypotheses])
-    for hypothesis in hypotheses:
-        hypothesis["evidence"] = [item["id"] for item in evidence[:2]]
-        hypothesis["status"] = "investigating"
-
-    trace.write("investigate", evidence_ids=[item["id"] for item in evidence])
-
-    first_component = str(signal.get("first_component") or signal.get("service") or "unknown")
-    causal_chain = [
-        {
-            "claim": f"Initial evidence identifies {first_component} as the first affected component.",
-            "evidence": ["E-000"] if evidence else [],
-        }
-    ]
-    required_evidence = playbook.get("required_evidence", [])
-    found = set()
-    for item in evidence:
-        source = item["source_ref"].lower()
-        found.update(name for name in required_evidence if name in source)
-    direct_evidence = len(evidence) > 1
-    independent_sources = len({item["source_ref"].split("/")[-1].split(".")[0] for item in evidence})
-    score = 0.0
-    if found:
-        score += 0.30
-    if direct_evidence:
-        score += 0.25
-    if independent_sources >= 2:
-        score += 0.15
-    if hypotheses:
-        score += 0.10
-    score = min(score, 0.5 if not direct_evidence else 0.95)
-
-    trace.write("diagnose_verify", confidence=round(score, 2), direct_evidence=direct_evidence)
-    missing = [name for name in required_evidence if name not in found]
-    remediation_type = (playbook.get("remediation_types") or ["escalation"])[0]
-
-    loop_record = {
-        "loop": 1,
-        "reason": "initial deterministic investigation",
-        "tool_call_count": len(evidence),
-    }
-    injection_attempts = sorted({
-        phrase
-        for item in evidence
-        for phrase in item.get("injection_attempts", [])
-    })
-
-    package = {
-        "incident": {
-            "id": incident_id,
-            "real": real,
-            "domain": str(signal.get("domain", "unknown")),
-            "severity": severity,
-            "severity_reason": str(signal.get("severity_reason", "Severity supplied by incident input")),
-            "first_component": first_component,
-            "grouped_alerts": signal.get("grouped_alerts", []),
-        },
-        "summary": {
-            "what": str(signal.get("summary") or "An incident requires human investigation."),
-            "why": "Evidence-based diagnosis is pending complete independent confirmation.",
-            "change": str(signal.get("change") or "No triggering change was established."),
-            "confidence": round(score, 2),
-        },
-        "timeline": signal.get("timeline", []),
-        "blast_radius": signal.get("blast_radius", {"upstream": [], "downstream": []}),
-        "rca": {
-            "symptom": str(signal.get("summary") or "Incident signal detected."),
-            "root_cause": "Insufficient evidence: no root cause may be asserted.",
-            "causal_chain": causal_chain,
-            "missing_evidence": missing,
-        },
-        "hypotheses": hypotheses,
-        "loops": [loop_record],
-        "remediation": {
-            "type": remediation_type,
-            "target": first_component,
-            "patch": "",
-            "status": "PROPOSED_NOT_APPLIED",
-            "risks": ["The proposed response can only be applied after engineer approval."],
-            "impacted": [],
-            "validation": [],
-            "rollback": [],
-        },
-        "flags": {
-            "injection_attempts": injection_attempts,
-            "masked_fields": masked_fields,
-        },
-        "decision": {"status": "PENDING", "by": None, "comment": None},
-    }
-    trace.write("package", incident_id=incident_id, evidence_ids=[item["id"] for item in evidence])
-    trace.write("human_gate", status="PENDING")
-    return package
+if __name__ == "__main__":
+    _cli()

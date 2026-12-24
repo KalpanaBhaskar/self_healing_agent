@@ -1,0 +1,76 @@
+failure_class: data_quality_source_anomaly
+display_name: Data-Quality or Unexpected Source-Data Conditions
+domain: data_quality
+description: >
+  Malformed, incomplete, out-of-range, null, duplicate, or unexpectedly typed source data
+  causing validation or quarantine rejections even when application code is unchanged.
+default_severity_hint: medium
+symptoms:
+  - validation_failure
+  - task_failure
+  - quality_check_failed
+  - quarantined_records
+  - stale_data
+  - anomalous_values
+indicators:
+  keywords:
+    - validationerror
+    - validation failed
+    - field required
+    - missing field
+    - null value
+    - out of range
+    - invalid humidity
+    - invalid value
+    - quarantine
+    - pydantic
+    - malformed json
+    - unexpected type
+    - data quality
+    - nan
+    - invalid conversion
+possible_causes:
+  - id: missing_or_null_source_field
+    statement: Source payload omitted a required field or supplied an unexpected null value.
+    required_evidence:
+      - get_task_logs
+      - get_raw_response
+    optional_evidence:
+      - get_deployed_version
+      - get_commit_diff
+  - id: out_of_range_or_corrupted_value
+    statement: Source payload supplied out-of-range, corrupted, or unconvertible field values.
+    required_evidence:
+      - get_task_logs
+      - get_raw_response
+    optional_evidence:
+      - get_deployed_version
+  - id: upstream_payload_format_shift
+    statement: External source altered JSON payload keys or units without notice.
+    required_evidence:
+      - get_task_logs
+      - get_raw_response
+    optional_evidence:
+      - get_deployed_version
+      - get_commit_diff
+required_evidence:
+  - get_task_logs
+  - get_raw_response
+optional_evidence:
+  - get_deployed_version
+  - get_commit_diff
+investigation_steps:
+  - Inspect task logs for validation errors, missing field names, or range violations.
+  - Inspect raw API response payload for the failed run and compare keys/values with a healthy run.
+  - Verify whether the code version changed between the healthy run and failed run.
+  - Determine if the upstream payload itself was defective or if deployed code looked up a wrong field.
+supporting_conditions:
+  - Raw API response is missing a field, has null/invalid value, or differs structurally from healthy baseline.
+  - Validation stage logged rejection/quarantine matching the anomalous payload field.
+  - Deployed code version is unchanged relative to the healthy baseline run.
+rejection_conditions:
+  - Raw API response contains the valid expected field and value matching the healthy baseline.
+  - Commit diff shows code changed the referenced field key or validation rule right before failure.
+missing_evidence_impact:
+  get_raw_response: Cannot verify whether the bad value originated in the source payload or inside the pipeline; mark uncertainty.
+  get_deployed_version: Cannot confirm code remained unchanged relative to the healthy run.

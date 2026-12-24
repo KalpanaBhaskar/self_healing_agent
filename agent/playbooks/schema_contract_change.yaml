@@ -1,0 +1,79 @@
+failure_class: schema_contract_change
+display_name: Schema or Data-Contract Change
+domain: schema_contract
+description: >
+  Mismatch between expected and actual table schema, column names, types,
+  constraints, or upstream/downstream data contracts.
+default_severity_hint: high
+symptoms:
+  - schema_drift
+  - task_failure
+  - load_failure
+  - undefined_column
+  - stale_data
+indicators:
+  keywords:
+    - undefined column
+    - undefinedcolumn
+    - column does not exist
+    - does not exist
+    - unknown column
+    - schema mismatch
+    - schema drift
+    - type mismatch
+    - invalid column
+    - relation does not exist
+    - constraint violation
+    - contract violation
+    - no such column
+    - nosuchcolumn
+    - altering column
+    - rename column
+possible_causes:
+  - id: renamed_or_dropped_column
+    statement: Target database column was renamed, dropped, or changed without updating pipeline SQL/code.
+    required_evidence:
+      - get_task_logs
+    optional_evidence:
+      - get_deployed_version
+      - get_commit_diff
+      - get_raw_response
+  - id: incompatible_type_change
+    statement: Column data type changed incompatibly relative to incoming validated records.
+    required_evidence:
+      - get_task_logs
+      - get_raw_response
+    optional_evidence:
+      - get_deployed_version
+      - get_commit_diff
+  - id: contract_version_skew
+    statement: Deployed writer version expects a different table contract than the active schema.
+    required_evidence:
+      - get_task_logs
+      - get_deployed_version
+      - get_commit_diff
+    optional_evidence:
+      - get_raw_response
+required_evidence:
+  - get_task_logs
+optional_evidence:
+  - get_raw_response
+  - get_deployed_version
+  - get_commit_diff
+investigation_steps:
+  - Inspect task logs for missing column, type mismatch, or constraint error details.
+  - Compare failing schema reference against a healthy baseline run.
+  - Inspect raw API response to verify whether the upstream payload changed.
+  - Check deployed version and commit diff to distinguish migration drift from code changes.
+  - Identify first component encountering the contract mismatch.
+supporting_conditions:
+  - Database or loader logs report undefined/unknown column, missing relation, or incompatible column type.
+  - Raw API payload structure matches the healthy baseline, ruling out upstream format drift.
+  - Healthy baseline run succeeded with the prior contract definition.
+rejection_conditions:
+  - Task logs show pure SQL syntax parsing error independent of column existence.
+  - Task logs show authentication, permission, or network refusal before query execution.
+  - Error originates from Python dictionary/attribute lookup before issuing a database statement.
+missing_evidence_impact:
+  get_deployed_version: Cannot verify whether a schema migration or code commit changed first; do not blame a specific commit.
+  get_commit_diff: Cannot inspect exact changed query or schema lines.

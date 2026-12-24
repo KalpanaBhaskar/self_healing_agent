@@ -1,0 +1,61 @@
+failure_class: generic_fallback
+display_name: Generic Fallback Investigation
+domain: unknown
+description: >
+  Class-agnostic, hypothesis-driven fallback strategy used for unseen failure classes
+  or ambiguous signals that do not strongly match a specialized playbook.
+default_severity_hint: medium
+symptoms:
+  - task_failure
+  - anomaly
+  - stale_data
+  - unexpected_behavior
+  - unknown_signal
+indicators:
+  keywords: []
+possible_causes:
+  - id: execution_or_code_change
+    statement: A recent code, transformation, or configuration change caused the abnormal signal.
+    required_evidence:
+      - get_task_logs
+    optional_evidence:
+      - get_deployed_version
+      - get_commit_diff
+  - id: upstream_or_data_anomaly
+    statement: External dependency behavior or unexpected source payload triggered the failure.
+    required_evidence:
+      - get_task_logs
+      - get_raw_response
+    optional_evidence:
+      - get_deployed_version
+  - id: platform_or_environment_issue
+    statement: Underlying runtime, database, permission, or resource issue prevented normal execution.
+    required_evidence:
+      - get_task_logs
+    optional_evidence:
+      - get_deployed_version
+required_evidence:
+  - get_task_logs
+optional_evidence:
+  - get_raw_response
+  - get_deployed_version
+  - get_commit_diff
+investigation_steps:
+  - Retrieve task logs for the failing run and inspect the raw error and lifecycle events.
+  - Compare against a healthy baseline run to isolate what changed.
+  - Retrieve raw source response to rule in or rule out upstream/data anomalies.
+  - Retrieve deployed version and commit diff when available to verify code/config changes.
+  - Form explicit conclusions only where direct evidence exists; list remaining unknowns honestly.
+supporting_conditions:
+  - Direct evidence in retrieved logs or payloads corroborates the proposed explanation.
+  - Timeline ordering is consistent with the causal sequence.
+rejection_conditions:
+  - Direct evidence contradicts the explanation or shows the component behaved normally.
+missing_evidence_impact:
+  get_task_logs: Core execution evidence is missing; diagnosis must be marked inconclusive.
+  get_raw_response: Upstream payload integrity cannot be verified.
+  get_deployed_version: Cannot link the failure to a deployed commit or code change.
+  get_commit_diff: Cannot inspect exact code changes between base and deployed versions.
+notes: >
+  Fallback strategy ensures unseen failure classes are investigated methodically without
+  fabricating causes or hardcoding incident patterns.

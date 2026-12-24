@@ -1,0 +1,79 @@
+failure_class: api_rate_limit_dependency
+display_name: API Failures, Rate Limits, and Dependency Issues
+domain: api_dependency
+description: >
+  Upstream external API errors including HTTP 429 rate limits, HTTP 5xx server failures,
+  read timeouts, malformed responses, or external dependency unavailability.
+default_severity_hint: medium
+symptoms:
+  - task_failure
+  - api_error
+  - rate_limit
+  - timeout
+  - fetch_failure
+  - stale_data
+indicators:
+  keywords:
+    - "429"
+    - too many requests
+    - rate limit
+    - retry-after
+    - read timeout
+    - connect timeout
+    - http 500
+    - http 502
+    - http 503
+    - http 504
+    - "502"
+    - "503"
+    - "504"
+    - bad gateway
+    - upstream error
+    - api timeout
+    - request failed
+    - httpx
+    - max retries exceeded
+possible_causes:
+  - id: upstream_rate_limit
+    statement: External API rejected requests due to HTTP 429 rate-limit throttling.
+    required_evidence:
+      - get_task_logs
+      - get_raw_response
+    optional_evidence:
+      - get_deployed_version
+  - id: upstream_timeout_or_5xx
+    statement: External API timed out or returned HTTP 5xx server errors during fetch.
+    required_evidence:
+      - get_task_logs
+      - get_raw_response
+    optional_evidence:
+      - get_deployed_version
+  - id: dependency_endpoint_outage
+    statement: Upstream dependency failed to respond across retry attempts.
+    required_evidence:
+      - get_task_logs
+    optional_evidence:
+      - get_raw_response
+      - get_deployed_version
+required_evidence:
+  - get_task_logs
+  - get_raw_response
+optional_evidence:
+  - get_deployed_version
+  - get_commit_diff
+investigation_steps:
+  - Retrieve task logs for HTTP status codes, timeout messages, and retry counts.
+  - Retrieve raw API response metadata/body for the failed run and verify status code.
+  - Compare HTTP status, latency, and response body against a healthy baseline run.
+  - Check deployed version and commit diff to verify request logic did not change unexpectedly.
+  - Distinguish external rate-limiting/outage from internal parsing or transformation defects.
+supporting_conditions:
+  - Task logs or raw response record HTTP 429, HTTP 5xx, timeout, or retry exhaustion.
+  - Healthy baseline run received HTTP 200 with valid payload.
+  - No code change altered request endpoint or parsing logic (when deployment evidence exists).
+rejection_conditions:
+  - Raw API response returned HTTP 200 OK with expected fields intact.
+  - Error occurred in downstream transform/load after raw response was saved cleanly.
+missing_evidence_impact:
+  get_raw_response: Cannot independently confirm HTTP status or response headers from recorded fetch evidence.
+  get_deployed_version: Cannot fully rule out a client-side request configuration regression.

@@ -7,3 +7,46 @@ output/*
 !output/.gitkeep
 
 .venv-agent/
+Open_Meteo_Level1_Clear_Build_Guide.pdf
+SHAASTRA 2027 Hackathon Problem Statement (Self Healing Platform).pdf
+Team_Work_Split.pdf
+
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.egg-info/
+.Python
+build/
+dist/
+
+# Virtual environments
+.venv/
+venv/
+env/
+
+# Testing & caches
+.pytest_cache/
+.coverage
+htmlcov/
+.mypy_cache/
+.ruff_cache/
+
+# Environment variables & secrets
+.env
+.env.*
+!.env.example
+
+# Person 3 runtime artifacts (SQLite memory, checkpoints & generated reports/traces)
+agent/memory/*.sqlite3
+agent/memory/*.sqlite3-shm
+agent/memory/*.sqlite3-wal
+agent/memory/*.db
+reports/
+*.jsonl
+
+# OS & editor files
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/

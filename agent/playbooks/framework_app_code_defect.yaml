@@ -1,0 +1,75 @@
+failure_class: framework_app_code_defect
+display_name: Framework or Application-Code Defect
+domain: code_defect
+description: >
+  Bug introduced in application or transformation code such as a wrong field lookup,
+  KeyError, AttributeError, TypeError, import error, or logic defect when source data is valid.
+default_severity_hint: medium
+symptoms:
+  - task_failure
+  - transform_failure
+  - runtime_exception
+  - stale_data
+indicators:
+  keywords:
+    - keyerror
+    - attributeerror
+    - typeerror
+    - indexerror
+    - nameerror
+    - valueerror
+    - importerror
+    - modulenotfounderror
+    - traceback
+    - exception
+    - nonexistent field
+    - wrong field
+    - field lookup
+possible_causes:
+  - id: wrong_field_or_key_lookup
+    statement: Deployed code references a dictionary key or attribute absent from the valid source payload.
+    required_evidence:
+      - get_task_logs
+      - get_raw_response
+    optional_evidence:
+      - get_deployed_version
+      - get_commit_diff
+  - id: application_logic_regression
+    statement: Recent code deployment introduced a runtime type, attribute, or logic defect.
+    required_evidence:
+      - get_task_logs
+    optional_evidence:
+      - get_raw_response
+      - get_deployed_version
+      - get_commit_diff
+  - id: upstream_payload_rename
+    statement: Upstream source payload renamed or removed a field expected by unchanged code.
+    required_evidence:
+      - get_task_logs
+      - get_raw_response
+    optional_evidence:
+      - get_deployed_version
+required_evidence:
+  - get_task_logs
+  - get_raw_response
+optional_evidence:
+  - get_deployed_version
+  - get_commit_diff
+investigation_steps:
+  - Retrieve task logs and extract exception type, referenced field/symbol, and failing component.
+  - Retrieve raw API response for the failed run and inspect actual keys present.
+  - Compare failed raw API keys and values against a healthy baseline run.
+  - Retrieve deployed version for the failed run and commit diff against base SHA when available.
+  - Confirm whether the code changed what field it reads or whether the upstream payload changed.
+supporting_conditions:
+  - Task logs show a Python/application exception referencing a key, attribute, or code path.
+  - Raw API response is HTTP 200 and contains the valid baseline field structure.
+  - Deployed version / commit diff (when available) confirms the deployed code introduced the faulty reference.
+rejection_conditions:
+  - Raw API response itself lacks the baseline field while deployed code matches the healthy baseline.
+  - Raw API response failed with HTTP 429 or HTTP 5xx before code parsing occurred.
+  - Failure is a database SQL syntax or permission error rather than application code exception.
+missing_evidence_impact:
+  get_deployed_version: Cannot verify which commit executed during the failed run; do NOT blame a specific commit and lower confidence.
+  get_commit_diff: Cannot inspect exact code lines changed; keep attribution to runtime behavior only and report missing diff.
+  get_raw_response: Cannot distinguish loader code defect from upstream payload change; reduce confidence.
