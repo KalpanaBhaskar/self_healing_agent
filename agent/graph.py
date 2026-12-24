@@ -665,6 +665,10 @@ def build_investigation_graph(deps: GraphDependencies):
         _schedule("get_raw_response", {"run_id": run_id, "city": city}, "Inspect original upstream API payload")
         _schedule("get_deployed_version", {"run_id": run_id}, "Check deployed Git SHA for the failing run")
 
+        if sig.get("run_id") and getattr(deps.evidence_client, "platform_tools", False):
+            for tool in ("get_metrics","get_quality_results","get_schema_history","get_sql_errors"):
+                _schedule(tool, {"run_id":run_id}, "Cross-check the run against operational records")
+
         # Discover a healthy baseline run if not provided explicitly in signal.
         if not healthy_id:
             _schedule("get_pipeline_runs", {"limit": 10}, "Locate a recent healthy baseline run for comparison")
@@ -1122,6 +1126,49 @@ def build_investigation_graph(deps: GraphDependencies):
                 else f"Impact localized to '{first_comp}'."
             )
 
+        if getattr(deps.evidence_client, "platform_tools", False) and not is_false_alarm:
+            from agent.correlation import corroborate
+            finding = corroborate(evidence, sig["run_id"])
+            impact = "This run did not refresh its destination. Downstream impact has not been measured."
+            if finding:
+                failure_class, first_comp, root_cause, support = finding
+                domain = "schema" if first_comp == "load" else "data_quality"
+                immediate_failure = root_cause
+                causal_chain_objs = [dict(step=1, component=first_comp, role="cause",
+                    description=root_cause, evidence_ids=[e["evidence_id"] for e in support])]
+                refs = causal_chain_objs[0]["evidence_ids"]
+                status = "confirmed" if (not verification.get("contradictions") and
+                         not verification.get("invalid_citations") and
+                         set(refs).issubset(evidence_ids)) else "uncertain"
+                supporting_hyps = [dict(id="observed", statement=root_cause, status="supported",
+                                         supporting_evidence=refs)]
+                rejected_hyps = [dict(id="upstream", statement="The upstream request failed.",
+                    status="rejected", reasoning="The API returned HTTP 200 and a saved response.",
+                    contradicting_evidence=[e["evidence_id"] for e in support if e["source"]=="raw_api_response"])]
+                if first_comp == "validate":
+                    rejected_hyps.append(dict(id="source", statement="The original API response lacked the field.",
+                        status="rejected", reasoning="The field is present in the retrieved source and absent from the validation copy.",
+                        contradicting_evidence=refs))
+                deps.trace.log_event("verify","corroborated",{"claim":root_cause,"references":causal_chain_objs[0]["evidence_ids"]})
+            elif status == "confirmed" and failure_class in ("schema_contract_change","data_quality_source_anomaly"):
+                status = "uncertain"
+
+        if getattr(deps.evidence_client, "platform_tools", False):
+            application = getattr(deps.evidence_client, "environment", "live")
+            if application == "lab":
+                state["severity"] = "low"
+                state["severity_justification"] = "Isolated lab database. No production tables are affected."
+                impact = "One lab load stopped. Scheduled weather ingestion uses a separate database."
+                downstream = []
+            if not is_false_alarm and finding:
+                state["classification_reasoning"] = root_cause
+                if confidence > 0.95:
+                    confidence = 0.95
+                    conf_breakdown.update(final_confidence=confidence,cap_applied=confidence,
+                        cap_reasons=["Heuristic coverage is not certainty."])
+            if failure_class == "api_rate_limit_dependency" and not is_false_alarm:
+                status = "uncertain"
+                root_cause = "The upstream request failed. The provider-side cause has not been established."
         usage_dict = deps.trace.finalize(
             status=status,
             round_number=int(state.get("round_number", 1)),

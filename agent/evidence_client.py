@@ -196,6 +196,8 @@ class LocalEvidenceClient:
         return f"{prefix}{self._counter:02d}"
 
     def _read_json(self, path: Path) -> dict[str, Any] | None:
+        if self.bundle_dir and not path.resolve().is_relative_to(self.bundle_dir.resolve()):
+            return None
         if not path.exists():
             return None
         try:
@@ -207,11 +209,17 @@ class LocalEvidenceClient:
     def _run_dir(self, run_id: str) -> Path | None:
         if not self.bundle_dir:
             return None
+        root = self.bundle_dir.resolve()
+        if not run_id or "/" in run_id or chr(92) in run_id or run_id in (".",".."):
+            return None
+        meta = self._read_json(root / "run.json") or {}
+        if meta.get("run_id") == run_id:
+            return root
         candidate = self.bundle_dir / "runs" / run_id
-        if candidate.exists():
+        if candidate.is_dir() and candidate.resolve().is_relative_to(root):
             return candidate
         direct = self.bundle_dir / run_id
-        if direct.exists():
+        if direct.is_dir() and direct.resolve().is_relative_to(root):
             return direct
         return None
 
@@ -287,7 +295,7 @@ class LocalEvidenceClient:
         if run_dir:
             log_path = run_dir / "task.log"
             meta = self._read_json(run_dir / "run.json") or {}
-            if not log_path.exists():
+            if not log_path.is_file() or not log_path.resolve().is_relative_to(run_dir.resolve()):
                 return ToolResult(
                     records=[],
                     missing_reason=f"task.log not found for run_id='{run_id}'.",

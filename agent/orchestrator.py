@@ -9,6 +9,7 @@ SQLite checkpoint persistence via LangGraph's AsyncSqliteSaver, JSONL tracing, a
 from __future__ import annotations
 
 import argparse
+import re
 import asyncio
 import json
 import time
@@ -63,6 +64,8 @@ async def run_incident_agent(
     """
     cfg = config or AgentConfig()
     incident_id = str(signal.get("incident_id") or signal.get("alert_id") or f"INC-{signal.get('run_id', 'UNKNOWN')}")
+    if not re.fullmatch(r"[A-Za-z0-9_-][A-Za-z0-9_.-]{0,127}", incident_id):
+        raise ValueError("Invalid incident identifier")
     trace_file = Path(trace_path)
 
     trace = TraceLogger(
@@ -82,6 +85,8 @@ async def run_incident_agent(
         allowed_tools=cfg.allowed_tools,
         max_tool_calls=cfg.budget.max_tool_calls,
     )
+    guarded_client.platform_tools = getattr(backend, "platform_tools", False)
+    guarded_client.environment = getattr(backend, "source", "live")
     active_model = model if model is not None else build_model_provider(cfg.model)
     registry = PlaybookRegistry(cfg.playbooks_dir)
     memory = SQLiteMemoryStore(cfg.memory_db_path) if cfg.enable_sqlite_memory else None

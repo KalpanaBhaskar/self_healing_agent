@@ -1,0 +1,24 @@
+services:
+  review:
+    image: self-healing-agent
+    build: .
+    entrypoint: ["python", "-m", "dashboard.live"]
+    environment:
+      LIVE_READER: ${PLATFORM_READER:?Start the platform first}
+      LAB_READER: ${LAB_READER:?Start the lab first}
+      PREFECT_API_URL: http://prefect:4200/api
+      RCA_MODEL_PROVIDER: simulated
+      PYTHONUNBUFFERED: "1"
+    ports: ["127.0.0.1:8501:8501"]
+    volumes:
+      - ./output/integrated:/app/output/integrated
+    networks: [platform]
+    healthcheck:
+      test: ["CMD","python","-c","import urllib.request; urllib.request.urlopen('http://localhost:8501/api/status',timeout=5)"]
+      interval: 10s
+      timeout: 6s
+      retries: 8
+networks:
+  platform:
+    external: true
+    name: shaashtra-platform_default

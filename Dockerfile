@@ -6,6 +6,8 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1
 
 COPY requirements.txt .
+COPY agent/requirements-person3.txt agent/
+COPY adapters/requirements.txt adapters/
 RUN pip install --no-cache-dir -r requirements.txt
 
 COPY . .

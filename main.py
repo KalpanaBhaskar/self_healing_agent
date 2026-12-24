@@ -78,7 +78,11 @@ async def main():
     if not re.fullmatch(r"[A-Za-z0-9_-][A-Za-z0-9_.-]{0,127}", incident_id):
         raise ValueError("Use a safe filename identifier for incident_id")
     trace_path = output_dir / f"{incident_id}_trace.jsonl"
-    package = await run_incident_agent(signal, str(trace_path))
+    from dashboard.compat import compatible
+    signal.setdefault("incident_id", incident_id)
+    signal.setdefault("run_id", incident_id)
+    signal.setdefault("signal", signal.get("summary","unknown"))
+    package = compatible(await run_incident_agent(signal, str(trace_path), bundle_dir=signal["_bundle_dir"]))
 
     package_path = output_dir / f"{incident_id}_approval_package.json"
     package_path.write_text(json.dumps(package, indent=2), encoding="utf-8")

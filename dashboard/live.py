@@ -1,0 +1,141 @@
+"""Local read-only dashboard and independent poller for scheduled and lab runs."""
+import asyncio
+import json
+import logging
+import mimetypes
+import time
+import os
+import threading
+from datetime import datetime, timezone
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from urllib.parse import urlsplit
+
+import httpx
+
+from adapters.platform import connect, rows, PlatformClient
+from agent.config import AgentConfig
+from agent.orchestrator import run_incident_agent
+from dashboard.compat import compatible
+from dashboard.report_loader import load_incident_bundle
+from main import write_html_report
+from monitoring.detector import AlertWriter, detect
+
+ROOT = Path("output/integrated")
+ROOT.mkdir(parents=True, exist_ok=True)
+WEB = Path(__file__).parent
+state = {"runs": [], "reports": [], "errors": ["Starting monitor"], "checked": None}
+writer = AlertWriter(ROOT/"alerts", ROOT/"ledger.sqlite3")
+
+
+def snapshot(source):
+    with connect(source) as db:
+        return rows(db, """SELECT DISTINCT ON (run_id) run_id,partition_key,started_at,
+           finished_at,status,task,http_status,duration_ms,deployed_sha
+           FROM (SELECT * FROM observability.run_evidence WHERE dataset_id='weather'
+           ORDER BY started_at DESC LIMIT 180) recent ORDER BY run_id,attempt DESC""")
+
+
+async def investigate(source, row, candidate):
+    rid = row["run_id"]
+    report = ROOT / (rid+"_approval_package.json")
+    if report.exists():
+        return
+    alert = writer.emit(candidate, timestamp=row["finished_at"])
+    if not alert:
+        alert = next((a for f in (ROOT/"alerts").glob("*/alert.json")
+                      if (a := json.loads(f.read_text()))["run_id"] == rid), None)
+    if not alert:
+        raise RuntimeError("Missing alert file")
+    trace = ROOT/(rid+"_trace.jsonl")
+    if trace.exists():
+        trace.replace(trace.with_suffix(".previous"))
+    cfg = AgentConfig(save_report_json=False, memory_db_path=ROOT/"memory.sqlite3",
+                      checkpoint_db_path=ROOT/"checkpoints.sqlite3")
+    result = await run_incident_agent(dict(alert,incident_id=rid),trace,config=cfg,
+                                      evidence_client=PlatformClient(source,row))
+    package = compatible(result)
+    package["environment"] = source
+    write_html_report(report, package)
+    temp = report.with_suffix(".tmp")
+    temp.write_text(json.dumps(package,indent=2),encoding="utf8")
+    temp.replace(report)
+    check = load_incident_bundle(report)
+    if not check.is_valid:
+        report.unlink()
+        raise ValueError(check.schema_errors)
+    print("Report ready",rid,package["status"],package["root_cause"])
+
+
+async def poll():
+    retry = {}
+    while True:
+        errors, runs, pending = [], [], []
+        try:
+            async with httpx.AsyncClient(timeout=4) as client:
+                resp = await client.post(os.environ["PREFECT_API_URL"]+"/flow_runs/filter",
+                      json={"limit":100,"sort":"START_TIME_DESC","flow_runs":{"state":{"type":{"any_":["FAILED","CRASHED","COMPLETED","RUNNING"]}}}})
+                resp.raise_for_status()
+                prefect = {r["id"]:r["state_type"] for r in resp.json()}
+        except Exception:
+            errors.append("Prefect unavailable")
+            prefect = {}
+        for source in ("live","lab"):
+            try:
+                for row in snapshot(source):
+                    rid = row["run_id"]
+                    row.update(environment=source,prefect=prefect.get(rid))
+                    runs.append(row)
+                    if time.monotonic()>=retry.get(rid,0) and row["status"]=="failed" and row["finished_at"] and not (ROOT/(rid+"_approval_package.json")).exists():
+                        for candidate in detect([], [row], []):
+                            pending.append((source,row,candidate))
+            except Exception:
+                logging.exception("Snapshot failed")
+                errors.append(source+" database unavailable")
+        runs.sort(key=lambda r:r["started_at"],reverse=True)
+        reports = sorted(ROOT.glob("*_approval_package.json"),key=lambda f:f.stat().st_mtime,reverse=True)
+        state.update(runs=runs,reports=[p.name.split("_")[0] for p in reports[:80]],
+                     errors=errors,checked=datetime.now(timezone.utc))
+        for args in sorted(pending,key=lambda a:a[1]["started_at"],reverse=True)[:5]:
+            try:
+                await investigate(*args)
+            except Exception:
+                retry[args[1]["run_id"]] = time.monotonic()+60
+                logging.exception("Investigation failed")
+                errors.append("Investigation retry pending")
+        await asyncio.sleep(3)
+
+
+class Handler(BaseHTTPRequestHandler):
+    def log_message(self,*args):
+        pass
+
+    def do_GET(self):
+        path=urlsplit(self.path).path
+        if path=="/api/status":
+            data=json.dumps(state,default=str).encode()
+            mime="application/json"
+        elif path in ("/","/app.js","/style.css"):
+            file=WEB/("index.html" if path=="/" else path[1:])
+            data=file.read_bytes()
+            mime=mimetypes.guess_type(file)[0]
+        elif path.startswith("/api/run/") and path.split("/")[-1] in state["reports"]:
+            rid=path.split("/")[-1]
+            report=json.loads((ROOT/(rid+"_approval_package.json")).read_text())
+            trace=[json.loads(l) for l in (ROOT/(rid+"_trace.jsonl")).read_text().splitlines() if l.strip()]
+            data=json.dumps(dict(report=report,trace=trace)).encode()
+            mime="application/json"
+        else:
+            return self.send_error(404)
+        self.send_response(200)
+        self.send_header("Content-Type",mime+"; charset=utf-8")
+        self.send_header("Content-Length",str(len(data)))
+        self.send_header("Cache-Control","no-store")
+        self.send_header("Content-Security-Policy","default-src 'self'; object-src 'none'; frame-ancestors 'none'")
+        self.end_headers()
+        self.wfile.write(data)
+
+
+if __name__=="__main__":
+    threading.Thread(target=lambda:asyncio.run(poll()),daemon=True).start()
+    ThreadingHTTPServer(("0.0.0.0",8501),Handler).serve_forever()

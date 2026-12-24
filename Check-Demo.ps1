@@ -1,0 +1,38 @@
+# Run from PowerShell. By default this only reads the dashboard.
+param([switch]$Rehearse)
+$ErrorActionPreference = 'Stop'
+Push-Location $PSScriptRoot
+try {
+    $url='http://127.0.0.1:8501/api'
+    $before = Invoke-RestMethod "$url/status"
+    if ($Rehearse) {
+        & ./tests/platform/run-lab.ps1 -Case all
+    }
+    for ($i=0;$i -lt 30;$i++) {
+        $data = Invoke-RestMethod "$url/status"
+        $runs = @($data.runs | Where-Object { $_.environment -eq 'lab' -and $_.finished_at } | Select-Object -First 4)
+        $failed = @($runs | Where-Object status -eq 'failed')
+        if (!$Rehearse -or ($runs.Count -eq 4 -and $failed.Count -eq 2 -and
+            @($runs | Where-Object { $_.run_id -in $before.runs.run_id }).Count -eq 0 -and
+            @($failed | Where-Object { $_.run_id -notin $data.reports }).Count -eq 0)) { break }
+        Start-Sleep -Seconds 2
+    }
+    if ($data.errors.Count -or !$data.checked -or ([datetimeoffset]::UtcNow - [datetimeoffset]$data.checked).TotalSeconds -gt 45) { throw "Monitor unavailable or stale. Check Docker logs: $($data.errors)" }
+    $live = @($data.runs | Where-Object environment -eq live | Group-Object partition_key | ForEach-Object {$_.Group[0]})
+    $live | Format-Table partition_key,status,started_at,http_status
+    if ($live.Count -ne 5 -or @($live | Where-Object { $_.status -notin 'success','running' -or ([datetimeoffset]::UtcNow - [datetimeoffset]$_.started_at).TotalMinutes -gt 15 }).Count) { throw 'Check scheduled city runs in Prefect. Allow one schedule interval after startup.' }
+    if ($Rehearse -and ($i -eq 30 -or ($runs.status -join ',') -ne 'success,failed,failed,success')) {throw 'Fresh rehearsal did not complete as expected.'}
+    $classes = foreach ($r in $failed) {
+        $result = Invoke-RestMethod "$url/run/$($r.run_id)"
+        $p=$result.report
+        if ($p.run_id -ne $r.run_id -or $p.applied -or !$p.read_only_enforced -or !$result.trace.Count -or !$p.evidence.Count) {throw 'Missing or unsafe report'}
+        if ($Rehearse -and ($p.status -ne 'confirmed' -or !$p.rca.verification.passed)) {throw 'Check diagnosis and verification'}
+        foreach ($step in $p.rca.causal_chain) {
+            foreach ($id in $step.evidence_ids) {if ($id -notin $p.evidence.evidence_id) {throw 'Unresolved evidence reference'}}
+        }
+        Write-Host "$($p.failure_class) | $($p.usage.tool_calls) tools | $($p.usage.duration_seconds) s"
+        $p.failure_class
+    }
+    if ($Rehearse -and ('schema_contract_change' -notin $classes -or 'data_quality_source_anomaly' -notin $classes)) {throw 'Diagnosis mismatch'}
+    Write-Host 'PASS: monitor and scheduled runs checked.' $failed.Count 'recent failed lab runs with reports.'
+} finally { Pop-Location }
