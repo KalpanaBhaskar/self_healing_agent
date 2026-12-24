@@ -76,7 +76,7 @@ class SimulatedModel:
         playbook_summary: str,
     ) -> tuple[dict[str, Any], int, int]:
         prompt = CLASSIFY_PROMPT_TEMPLATE.format(
-            signal_json=json.dumps({k:signal.get(k) for k in ("signal","task","partition_key","pipeline")}),
+            signal_json=json.dumps(signal),
             evidence_block=wrap_untrusted_data("evidence", evidence_text[:1500]),
             playbooks_summary=playbook_summary,
         )
@@ -98,34 +98,11 @@ class SimulatedModel:
         timeline: list[dict[str, Any]],
         contradictions: list[str],
     ) -> tuple[dict[str, Any], int, int]:
-        compact = []
-        rejected = any(e["source"] == "quality_checks" and e.get("run_id") == signal.get("run_id")
-                       and e["payload"].get("outcome") == "rejected" for e in evidence)
-        for e in evidence:
-            source = e["source"]
-            data = e.get("payload") or {}
-            if source == "schema_history":
-                # Destination structure cannot explain an earlier validation rejection on its own.
-                if rejected:
-                    continue
-                data = dict(version=data.get("version"), columns=[c.get("name") for c in data.get("columns",[])])
-            elif source == "raw_api_response":
-                data = {"http":data.get("http_status"), **{
-                    key: (data[key].get("current", data[key]) if isinstance(data.get(key),dict) else None)
-                    for key in ("body","validation_copy")}}
-                if isinstance(data["body"],dict) and isinstance(data["validation_copy"],dict):
-                    data = {"fields_missing_in_validation_copy_vs_original":
-                            sorted(data["body"].keys() - data["validation_copy"].keys()), **data}
-            elif source == "prefect_logs":
-                data = str(data.get("log_text",""))[-320:]
-            compact.append(dict(evidence_id=e["evidence_id"], source=source,
-                run="incident" if e.get("run_id")==signal.get("run_id") else "comparison",
-                excerpt=json.dumps(data,default=str)[:420]))
         prompt = DIAGNOSE_PROMPT_TEMPLATE.format(
             hypotheses_json=json.dumps(hypotheses[:5]),
             timeline_json=json.dumps(timeline[:10]),
             evidence_block=wrap_untrusted_data("evidence", json.dumps(evidence[:8])[:2500]),
-            missing_evidence_json=json.dumps(missing_evidence)[:480],
+            missing_evidence_json=json.dumps(missing_evidence),
         )
 
         feats = comparison.get("failed_error_features") or {}
