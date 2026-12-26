@@ -15,24 +15,91 @@ function overview(r,p){
  const sql=by("sql_errors"), quality=by("quality_checks"), api=by("raw_api_response")
  const history=records.filter(e=>e.source==="schema_history").map(e=>e.payload).sort((a,b)=>a.version-b.version)
  const facts=[]
- if(api) facts.push(["Source responded",`HTTP ${api.http_status} · ${r.partition_key} · ${r.duration_ms} ms`])
- if(sql && history.length===2){
- const [before,after]=history
- for(const col of before.columns){
- const next=after.columns.find(x=>x.position===col.position)
- if(next && col.name!==next.name)facts.push(["Column changed",`Version ${before.version} → ${after.version}   ·   ${col.name} → ${next.name}`])
- }}
- if(sql)facts.push([`PostgreSQL ${sql.sqlstate}`,sql.message])
- if(quality?.errors?.length)facts.push(["Validation rejected the input",quality.errors.map(e=>e.field+" · "+e.rule).join(", ")])
- if(!api && by("prefect_logs"))facts.push(["Prefect task log",by("prefect_logs").log_text.split("\n").filter(l=>l.includes("Attempt ")).join(" · ")||"Inspect the recorded task logs in Evidence."])
- const loc=by("code_location")
- if(loc) {
-   facts.push(["Deployed source",loc.path+":"+loc.line+" / "+loc.function+"()"+(loc.sql_source_line?" / SQL at line "+loc.sql_source_line:"")])
-   facts.push(["Source comparison",loc.deployed_sha.slice(0,10)+" / "+loc.comparison+
-     (loc.requested_path?" / "+loc.previous_path.join(".")+" → "+loc.requested_path.join("."):"")])
+ function explain(label,body,sources=[],note=""){
+   const linked=records.filter(e=>sources.includes(e.source))
+   const inspect=linked.length?'<details class="support"><summary>View supporting evidence ('+linked.length+')</summary><pre>'+esc(JSON.stringify(linked,null,2))+'</pre></details>':''
+   facts.push('<div class="fact"><i>'+ (facts.length+1)+'</i><div><b>'+esc(label)+'</b><p>'+esc(body)+'</p>'+
+     (note?'<small>'+esc(note)+'</small>':'')+inspect+'</div></div>')
  }
- facts.push(["Impact",p.impact])
- return facts.map(([h,d],i)=>fact(i+1,h,d)).join("")+details("Confidence and limitations",{basis:"Evidence coverage, not a probability",severity:p.severity_justification,missing:p.missing_evidence,score:p.rca.confidence_breakdown})
+ const status=api?.http_status??r.http_status
+ const city=r.partition_key||'this partition'
+ if(status!=null){
+   const ok=status>=200 && status<300
+   const outcome=ok?'The API request for '+city+' succeeded. '+(api?.body!=null?'The original response is available for comparison.':'The original response is unavailable for comparison.'):
+     'The API returned HTTP '+status+' for '+city+'. The response alone does not explain why the request failed.'
+   explain(ok?'The source responded successfully':'The request returned an error',outcome,['raw_api_response'],
+     'HTTP '+status+(r.duration_ms!=null?' · '+r.duration_ms+' ms':''))
+ }else if(by("prefect_logs")){
+   const attempts=(by("prefect_logs").log_text||'').split('\n').filter(l=>l.includes('Attempt '))
+   explain('The response could not be verified','There is no recorded HTTP status for this run. '+
+     (attempts.length?'The last recorded attempt was “'+attempts.at(-1)+'”.':'The task log is available for further investigation.'),['prefect_logs'])
+ }
+ const changes=[]
+ const cited=new Set((p.rca?.causal_chain||[]).flatMap(step=>step.evidence_ids||[]))
+ const schemaCited=records.some(e=>e.source==="schema_history" && cited.has(e.evidence_id))
+ if(history.length>=2 && (sql||schemaCited)){
+   const [before,after]=history.slice(-2)
+   if(before.relation===after.relation){
+     for(const col of before.columns||[]){
+       const next=after.columns?.find(x=>x.position===col.position)
+       if(next && col.name!==next.name)changes.push([col.name,next.name])
+     }
+     if(changes.length)explain('The database schema changed',
+       'In '+(after.relation||'the recorded table')+', '+changes.map(([a,b])=>'“'+a+'” became “'+b+'”').join(' and ')+'.',
+       ['schema_history'],'Schema version '+before.version+' → '+after.version)
+   }
+ }
+ if(sql){
+   const match=changes.find(([old])=>sql.message?.includes('"'+old+'"') && sql.version===history.at(-1).version)
+   const message=match?'The SQL still referenced “'+match[0]+'”. PostgreSQL could not find that name in the new schema, so the statement failed.':
+     'The statement failed. PostgreSQL reported “'+(sql.message||'No error message recorded')+'”.'
+   explain('PostgreSQL rejected the statement',message,match?['sql_errors','schema_history']:['sql_errors'],sql.sqlstate?'SQLSTATE '+sql.sqlstate:'')
+ }
+ const has=(obj,path)=>path.split('.').every(key=>{
+   if(!obj||typeof obj!=='object'||!Object.hasOwn(obj,key))return false
+   obj=obj[key]
+   return true
+ })
+ if(quality?.errors?.length){
+   const why=quality.errors.map(e=>{
+     const field=e.field||'the input'
+     if(e.rule==='missing'){
+       if(api?.validation_copy && has(api.body,field) && !has(api.validation_copy,field))
+         return 'The original response contained “'+field+'”, but the copy sent for validation did not. The field disappeared between those steps.'
+       return 'The validator could not find the required field “'+field+'”.'
+     }
+     return 'The value for “'+field+'” failed the '+title(e.rule||'validation').toLowerCase()+' check.'
+   })
+   explain(quality.outcome==='rejected'?'Validation stopped the load':'Validation found a problem',why.join(' '),['quality_checks','raw_api_response'])
+ }
+ const loc=by("code_location"), dep=by("deployment_metadata")
+ if(loc){
+   explain('Where the failure surfaced','The traceback points to '+loc.function+'() at line '+loc.line+' in '+loc.path+'.'+
+     (loc.sql_source_line?' The SQL statement inside that function references '+(loc.column?'“'+loc.column+'” ':'')+'on line '+loc.sql_source_line+'.':''),
+     ['code_location','prefect_logs','git_source'])
+ }
+ const current=loc?.deployed_sha||dep?.deployed_sha, base=loc?.base_sha||dep?.base_sha
+ const changed=by('git_changes')?.files
+ if(current){
+   let comparison='There is no verified earlier revision to compare with this run.'
+   if(base){
+     if(current===base)comparison='This run used the same Git revision as the previous healthy load. Check the input and runtime conditions for other differences.'
+     else if(loc?.comparison==='unchanged file')comparison='The deployed revision changed, but the file where the error surfaced was identical to the previous healthy version. The traceback alone does not establish a code defect.'
+     else if(loc?.requested_path && loc?.previous_path)comparison='The lookup changed from “'+loc.previous_path.join('.')+'” to “'+loc.requested_path.join('.')+'”. Compare those names with the original response.'
+     else if(loc?.comparison==='changed file')comparison='The file where the error surfaced changed since the previous healthy load. More evidence is needed to link an edit to the failure.'
+     else if(changed?.length===0)comparison='The Git revisions differ, but none of the pipeline files inspected changed.'
+     else comparison='The deployed revision differs from the previous healthy load. This alone does not establish that a code change caused the failure.'
+   }
+   explain('What changed in the code?',comparison,['deployment_metadata','git_baseline','git_changes','code_location'],
+     'Deployed '+current.slice(0,10)+(base?' · Previous healthy '+base.slice(0,10):''))
+ }
+ if(p.impact)explain('What was affected?',p.impact)
+ const gaps=p.missing_evidence||[]
+ const limits='<details><summary>Confidence and limitations</summary><p>The evidence score describes how much support the investigation found. It is not the probability that the conclusion is correct.</p>'+
+   (p.severity_justification?'<p>'+esc(p.severity_justification)+'</p>':'')+
+   (gaps.length?'<p>Missing evidence</p><ul>'+gaps.map(g=>'<li>'+esc(typeof g==='string'?g:JSON.stringify(g))+'</li>').join('')+'</ul>':'')+
+   details('Score calculation',p.rca?.confidence_breakdown||{})+'</details>'
+ return facts.join('')+limits
 }
 function render(){
  graphSizer?.disconnect()
