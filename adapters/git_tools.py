@@ -53,7 +53,26 @@ def git_evidence(tool, args, row, environment, *, frame=None):
                 previous = snapshot(base, row["repository"])["files"].get(frame["path"])
             except (ValueError, OSError):
                 pass
-        return "code_location", dict(info, **locate(frame, text, previous))
+        location = locate(frame, text, previous)
+        if previous and location.get("sql_source_line"):
+            index = location["sql_source_line"] - 1
+            old = previous.splitlines()
+            location["sql_reference_changed"] = (
+                index < len(old) and old[index] != text.splitlines()[index]
+                and location["column"] not in previous
+            )
+        lineage = deployed.get("lineage", [])
+        if location.get("requested_path") and lineage and lineage[0] == head and base in lineage:
+            # Require exactly one change to the failing file across the entire range.
+            chain = lineage[:lineage.index(base)+1]
+            try:
+                versions = [snapshot(sha,row["repository"])["files"][frame["path"]] for sha in chain]
+            except (KeyError,ValueError,OSError):
+                versions = []
+            edits = [chain[i] for i in range(len(versions)-1) if versions[i] != versions[i+1]]
+            if len(edits) == 1:
+                location.update(introducing_sha=edits[0], compared_commits=chain)
+        return "code_location", dict(info, **location)
     if tool == "get_recent_commits":
         return "git_history", dict(info, commits=deployed["history"][:5])
     if tool in ("get_file_content", "find_symbol"):

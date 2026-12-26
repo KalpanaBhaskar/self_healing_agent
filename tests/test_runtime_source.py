@@ -98,3 +98,21 @@ def test_sql_line_and_call_site_are_distinct():
     result = locate(frame,src,src)
     assert result["line"] == 2 and result["sql_source_line"] == 3
     assert result["comparison"] == "unchanged file"
+
+@pytest.mark.parametrize("middle,expected", [
+    (OLD, HEAD), (NEW, "c"*40), (None, None), (NEW+"# other edit", None)
+])
+def test_introducing_revision_requires_complete_unique_history(middle, expected):
+    mid = "c"*40
+    row = dict(deployed_sha=HEAD, base_sha=BASE, repository="team/shop",
+               environment="lab", baseline_run_id="healthy", baseline_verified=True,
+               git_state="clean", build_head=HEAD, deployment_id="deploy", image_id="image")
+
+    def snapshot(sha, repo):
+        if sha == mid and middle is None:
+            raise ValueError("No intermediate snapshot")
+        return dict(lineage=[HEAD, mid, BASE], files={PATH: {HEAD: NEW, mid: middle, BASE: OLD}[sha]})
+
+    with patch("adapters.git_tools.snapshot", snapshot):
+        _, location = git_evidence("get_runtime_location", {}, row, "lab", frame=frame_for_test())
+    assert location.get("introducing_sha") == expected

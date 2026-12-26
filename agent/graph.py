@@ -1118,6 +1118,7 @@ def build_investigation_graph(deps: GraphDependencies):
         missing_strings = list(verification.get("missing_evidence") or [])
         causal_chain_objs = list(state.get("causal_chain") or [])
 
+        finding = None
         if is_false_alarm:
             status = "false_alarm"
             approval_status = "not_required_false_alarm"
@@ -1205,6 +1206,9 @@ def build_investigation_graph(deps: GraphDependencies):
             if failure_class == "api_rate_limit_dependency" and not is_false_alarm:
                 status = "uncertain"
                 root_cause = "The upstream request failed. The provider-side cause has not been established."
+        from agent.attribution import attribute
+        attribution = attribute(evidence, sig["run_id"], finding, status == "confirmed", is_false_alarm)
+        deps.trace.log_event("verify","git_attribution",attribution)
         usage_dict = deps.trace.finalize(
             status=status,
             round_number=int(state.get("round_number", 1)),
@@ -1272,6 +1276,7 @@ def build_investigation_graph(deps: GraphDependencies):
             usage=usage_dict,
         ).model_dump()
 
+        package["git_attribution"] = attribution
         report_path_str: str | None = None
         if deps.config.save_report_json:
             deps.config.reports_dir.mkdir(parents=True, exist_ok=True)

@@ -15,8 +15,8 @@ function overview(r,p){
  const sql=by("sql_errors"), quality=by("quality_checks"), api=by("raw_api_response")
  const history=records.filter(e=>e.source==="schema_history").map(e=>e.payload).sort((a,b)=>a.version-b.version)
  const facts=[]
- function explain(label,body,sources=[],note=""){
-   const linked=records.filter(e=>sources.includes(e.source))
+ function explain(label,body,sources=[],note="",ids=null){
+   const linked=ids?p.evidence.filter(e=>ids.includes(e.evidence_id)):records.filter(e=>sources.includes(e.source))
    const inspect=linked.length?'<details class="support"><summary>View supporting evidence ('+linked.length+')</summary><pre>'+esc(JSON.stringify(linked,null,2))+'</pre></details>':''
    facts.push('<div class="fact"><i>'+ (facts.length+1)+'</i><div><b>'+esc(label)+'</b><p>'+esc(body)+'</p>'+
      (note?'<small>'+esc(note)+'</small>':'')+inspect+'</div></div>')
@@ -80,7 +80,13 @@ function overview(r,p){
  }
  const current=loc?.deployed_sha||dep?.deployed_sha, base=loc?.base_sha||dep?.base_sha
  const changed=by('git_changes')?.files
- if(current){
+ const attribution=p.git_attribution
+ if(attribution){
+   const note=[attribution.responsible_sha?"Introduced by "+attribution.responsible_sha.slice(0,10):"",
+     current?"Deployed "+current.slice(0,10):"",base?"Previous healthy "+base.slice(0,10):""].filter(Boolean).join(" · ")
+   explain("Git attribution · "+title(attribution.status),attribution.reason,
+     [],note,attribution.evidence_ids)
+ }else if(current){
    let comparison='There is no verified earlier revision to compare with this run.'
    if(base){
      if(current===base)comparison='This run used the same Git revision as the previous healthy load. Check the input and runtime conditions for other differences.'
@@ -123,7 +129,7 @@ function render(){
 function list(){
  const runs=model.runs.filter(r=>r.environment===filter)
  $("count").textContent=runs.length+" runs"
- $("runs").innerHTML=runs.slice(0,50).map(r=>`<button class="row ${r.run_id===selected?"on":""}" data-run="${esc(r.run_id)}"><div><b>${esc(r.partition_key)} · ${esc(title(r.task))}</b><small>${date(r.started_at)} · ${time(r.started_at)}</small></div>${state(r)}</button>`).join("")
+ $("runs").innerHTML=runs.slice(0,50).map(r=>`<button class="row ${r.run_id===selected?"on":""}" data-run="${esc(r.run_id)}"><div><b>${esc(r.partition_key)} · ${esc(title(r.task))}</b><small>${date(r.started_at)} · ${time(r.started_at)} · ${esc(r.run_id.slice(0,8))}</small></div>${state(r)}</button>`).join("")
 }
 async function choose(id){
  selected=id;report=null;trace=[];list();render()

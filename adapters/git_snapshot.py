@@ -34,9 +34,15 @@ def export(repo, sha, directory=DIRECTORY, cache=None):
             raise ValueError("Deployment snapshot exceeds scope")
         files[path] = cache[blob]
     history = repo._git("rev-list", "--max-count=5", sha, "--").decode().splitlines()
+    lineage = []
+    for line in repo._git("rev-list", "--parents", "--first-parent", "--max-count=20", sha, "--").decode().splitlines():
+        fields = line.split()
+        lineage.append(fields[0])
+        if len(fields) != 2:  # do not infer a unique introduction across merges
+            break
     directory.mkdir(parents=True, exist_ok=True)
     with NamedTemporaryFile("w", encoding="utf8", dir=directory, delete=False) as f:
-        json.dump(dict(repository=repo.slug, sha=sha, history=history, files=files), f)
+        json.dump(dict(repository=repo.slug, sha=sha, history=history, lineage=lineage, files=files), f)
     os.replace(f.name, directory / (sha + ".json"))
 
 

@@ -1,4 +1,4 @@
-# SHAASTRA 2027 | Level 1 incident investigation
+# SHAASTRA 2027 | Incident investigation and Level 2 Git attribution
 
 Five weather pipelines run on a five-minute schedule. When a recorded load fails, the reviewer gathers evidence, asks **Groq** for a classification and causal explanation, checks the claims and produces a report for a human operator. The live reviewer requires Groq. Offline unit tests still use fixtures and mock providers.
 
@@ -136,7 +136,56 @@ ORDER BY started_at DESC, stage
 LIMIT 10;
 ```
 
-**Git and deployment:** The startup scripts read the local Git revision and working tree when building Docker images. A GitHub push does not update a running container. Rebuild after a code change. A clean build can record `deployed_sha`. A dirty or unknown build leaves it null. `base_sha` is the previous successful load's deployed revision for that city and can also be null. Use the source fingerprint for comparison, never as proof of a Git commit. There is no automatic deployment or live Git diff investigation yet.
+**Git and deployment:** The startup scripts read the local Git revision and working tree when building Docker images. A GitHub push does not update a running container. Rebuild after a code change. A clean build can record `deployed_sha`. A dirty or unknown build leaves it null. `base_sha` is the previous successful load's deployed revision for that city and can also be null. Use the source fingerprint for comparison, never as proof of a Git commit. The reviewer compares read-only snapshots of deployed revisions. A push alone never changes the running deployment.
+
+## Level 2 · Tasks 1E and 1F
+
+**1E decides whether a deployed change explains a failure.** The dashboard shows the result under **Overview → Git attribution** and **Trace graph**. Select the Git attribution card to inspect the supporting records. Earlier reports retain their original details.
+
+```mermaid
+flowchart LR
+  A[Failed Prefect run] --> B[Identify deployed image and revision]
+  B --> C[Find last verified healthy run for the same partition]
+  C --> D[Compare source snapshots and traceback]
+  D --> E[Check input responses or database errors]
+  E --> F[Report Git verdict and evidence]
+```
+
+Groq investigates the incident. Python checks the evidence and generates the Git explanation from the verdict and run records. A confirmed incident can still have an inconclusive Git verdict.
+
+| Git verdict | Meaning |
+| --- | --- |
+| Confirmed | A verified lookup failure matches a source edit and both API responses. Exactly one commit changed that file in the inspected range. |
+| Probable | A changed lookup or SQL reference fits the failure, but proof is incomplete. |
+| Unrelated | No new revision was deployed or the inspected runtime files were identical. This does not exclude a pre-existing bug. |
+| Inconclusive | The comparison is unavailable or cannot establish a cause. |
+| Not applicable | No active failure was established. |
+
+Only confirmed attribution names a responsible commit. The normal exporter captures 12 recent revisions. The comparison follows up to 20 first-parent revisions and stops at merges. Missing intermediate snapshots, multiple edits to the failing file or a truncated diff prevent a definitive commit assignment. The inspected scope covers selected platform code, configuration and SQL migrations. See [snapshot rules](adapters/git_snapshot.py).
+
+**1F tests the decision with real local commits.** Start Docker Desktop and use Python 3.10+ and Git on the host. From the repository root with the environment configured, run the startup command if stopped, then run one case.
+
+~~~powershell
+.\Start-Demo.ps1
+.\Run-GitLab.ps1 -Case multi
+~~~
+
+The operator script creates a separate repository under `output/git-lab`, builds temporary images, records deployments in the lab database and runs a healthy load, a deliberate failure and a healthy load again. The last load is a scripted control. The reviewer has no repair permissions. The script compares the Groq-backed report with the expected result and prints the failed run ID. It keeps the repository and evidence locally and removes temporary image tags.
+
+Open [Weather Lab](http://127.0.0.1:8501), select the failed run with that ID and compare **Introduced by** with **Deployed**. In [Prefect](http://127.0.0.1:4200), check the three Weather Lab runs. A red middle run is expected.
+
+| Case | Controlled difference | Expected Git verdict |
+| --- | --- | --- |
+| multi | Bad lookup followed by a documentation commit | Confirmed, earlier edit |
+| lookup | Only the bad lookup | Confirmed |
+| sql | INSERT names an absent column | Probable |
+| config | A setting changes the key selected at runtime | Inconclusive |
+| docs | Documentation changes, then local HTTP 503 | Unrelated |
+| undeployed | Bad commit exists only in Git, then local HTTP 503 | Unrelated |
+| unknown | Failed build lacks deployment metadata | Inconclusive |
+| upstream | Same revision, local HTTP 503 | Unrelated |
+
+Use `-Case all` for the full sequence. Each case uses live weather for its healthy runs, Prefect, lab PostgreSQL and Groq quota. The 503 cases use a temporary loopback server for the failed request only. If the report is pending, check the dashboard reviewer status and Groq limits before rerunning.
 
 ## See a failure
 

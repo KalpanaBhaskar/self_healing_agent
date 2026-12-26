@@ -66,6 +66,11 @@ function renderGraph(run, report, events) {
     report.is_false_alarm?'False alarm':'Assessment',report.root_cause || 'No conclusion recorded',
     missing.length?missing.length+' unresolved references':verified?'Verification passed':title(report.status),
     [...chain,report.rca?.verification].filter(Boolean))
+  const git = report.git_attribution
+  const attribution = git ? node(git.status==='confirmed'?'confirmed':'other',
+    'Git attribution · '+title(git.status),git.reason,
+    git.responsible_sha?'Introduced by '+git.responsible_sha.slice(0,10):'No commit assigned',
+    [git,...git.evidence_ids.map(id=>lookup.get(id)).filter(Boolean)]) : ''
   const others = tools.filter(t=>!t.data.evidence_ids?.some(id=>ids.has(id)))
   const rejected = (report.hypotheses || []).filter(h=>h.status==='rejected')
   const rounds = events.filter(e=>e.event_type==='investigation_loop').length
@@ -86,7 +91,7 @@ function renderGraph(run, report, events) {
     '<div class="lane"><strong>01 &nbsp; Signal</strong>'+signal+'</div>'+
     '<div class="lane"><strong>02 &nbsp; Cited evidence</strong>'+(middle || '<p class="emptyGraph">No linked evidence available</p>')+'</div>'+
     '<div class="lane"><strong>03 &nbsp; Finding</strong>'+conclusion+'</div></div>'+
-    '<div class="extras">'+alternatives+extra+'</div>'+
+    '<div class="extras">'+attribution+alternatives+extra+'</div>'+
     (journey?'<div class="graphHead"><b>Execution order</b><small>Select any step to see its recorded events</small></div><div class="journey">'+journey+'</div>':'')+
     '<section class="inspector" hidden></section></div>'
 
