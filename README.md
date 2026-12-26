@@ -4,12 +4,29 @@ Five weather pipelines run on a five-minute schedule. When a recorded load fails
 
 [Platform operations](data_platform/README.md) · [Groq console](https://console.groq.com/keys)
 
+## What changed since Level 1
+
+Level 1 runs five scheduled weather pipelines, preserves raw data in PostgreSQL and uses Prefect and Groq to investigate failed loads. Its Weather Lab can reproduce a renamed database column and a missing input field. Level 2 adds a second question to each investigation — **did a deployed code change cause the failure?**
+
+| Area | Level 1 | Added in this branch |
+| --- | --- | --- |
+| Deployment tracking | Recorded build fingerprints and Git metadata | Links each run to a registered Docker image and checks the last healthy deployment for the same city and environment. |
+| Git evidence | Operators compared revisions manually | Read-only Git tools compare selected source files from verified revisions. The reviewer uses snapshots, so a newer GitHub push cannot stand in for deployed code. |
+| Source location | Reports included logs and database errors | Matches Prefect traceback frames to deployed files, functions and lines, then checks SQL references or changed field lookups against runtime evidence. |
+| Diagnosis | Explained the incident and cited evidence | Adds a separate Git verdict. The agent names a commit only when the evidence isolates the edit that caused the failure. |
+| Dashboard | Showed reports and investigation events | Adds plain-language explanations, expandable evidence, run IDs and an interactive trace graph. |
+| Failure testing | Schema and data quality scenarios | Adds eight isolated Git scenarios, including a faulty commit followed by a harmless one and a faulty commit that was never deployed. |
+
+**Try the multi-commit demo.** After startup, run `.\Run-GitLab.ps1 -Case multi`. Select the printed failed run ID in Weather Lab. Under **Overview → Git attribution**, compare **Introduced by** with **Deployed**. Open **Trace graph** to inspect the evidence behind the verdict.
+
+The reviewer remains read-only. The lab script runs the healthy image again after the deliberate failure. It does not demonstrate automatic repair or production rollback.
+
 ## Start from a fresh checkout
 
 Use Windows PowerShell, Git, Docker Desktop with Linux containers and a recent Docker Compose v2 with environment-backed secrets. Internet access is needed for weather data, Groq and initial image downloads.
 
 ~~~powershell
-git clone --branch main https://github.com/KalpanaBhaskar/self_healing_agent.git
+git clone --branch feature/level2-git-investigation https://github.com/KalpanaBhaskar/self_healing_agent.git
 cd self_healing_agent
 notepad .env
 ~~~
