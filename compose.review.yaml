@@ -16,6 +16,7 @@ services:
     ports: ["127.0.0.1:8501:8501"]
     volumes:
       - ./output/integrated:/app/output/integrated
+      - ./output/git-snapshots:/app/output/git-snapshots:ro
     networks: [platform]
     healthcheck:
       test: ["CMD","python","-c","import urllib.request; urllib.request.urlopen('http://localhost:8501/api/status',timeout=5)"]

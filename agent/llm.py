@@ -425,6 +425,9 @@ class ConfiguredLLMProvider:
         for e in evidence:
             source = e["source"]
             data = e.get("payload") or {}
+            if source in ("git_source","git_diff","git_config"):
+                # Keep raw source and patch text in the local report.
+                data = {key:value for key,value in data.items() if key not in ("excerpt","diff")}
             if source == "schema_history":
                 # Destination structure cannot explain an earlier validation rejection on its own.
                 if rejected:

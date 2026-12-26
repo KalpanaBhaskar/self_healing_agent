@@ -16,6 +16,13 @@ try {
     $changes = git status --porcelain --untracked-files=all -- . ../database
     if ($LASTEXITCODE) { throw 'Cannot verify runner source' }
     $state = if ($changes) { 'dirty' } else { 'clean' }
+    if ($state -eq 'clean') {
+        Push-Location ..
+        try {
+            python -B -m adapters.git_snapshot $head
+            if ($LASTEXITCODE) { throw 'Failed to prepare committed Git evidence' }
+        } finally { Pop-Location }
+    }
     $id = [guid]::NewGuid().ToString()
     docker compose --profile $profileName build --build-arg "GIT_HEAD=$head" --build-arg "GIT_STATE=$state" --build-arg "DEPLOYMENT_ID=$id" $service
     if ($LASTEXITCODE) { throw 'Runner build failed' }

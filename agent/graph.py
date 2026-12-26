@@ -747,6 +747,35 @@ def build_investigation_graph(deps: GraphDependencies):
             else:
                 missing = _clear_missing_if_found(missing, tool, args.get("run_id"))
 
+            # Expand only from the failing run's retrieved metadata. Appended calls
+            # pass through the same budget, allowlist, masking and trace as all others.
+            if getattr(deps.evidence_client, "platform_tools", False) and recs:
+                def follow(name, params, purpose):
+                    if _tool_key(name, params) not in attempted:
+                        planned.append(dict(tool=name, args=params, purpose=purpose))
+                data = recs[0]["payload"]
+                if tool == "get_deployed_version" and args.get("run_id") == run_id:
+                    follow("get_recent_commits", {"run_id":run_id}, "Inspect history rooted at deployment")
+                    if data.get("base_sha"):
+                        follow("get_last_healthy_version", {"run_id":run_id}, "Confirm healthy revision")
+                        follow("get_changed_files", {"run_id":run_id}, "Identify changed pipeline files")
+                if tool == "get_changed_files":
+                    paths = data.get("files", [])
+                    if data["base_sha"] != data["deployed_sha"]:
+                        pair = {k:data[k] for k in ("base_sha","deployed_sha")}
+                        follow("get_commit_diff", pair, "Read scoped changes between verified revisions")
+                    if any(p.endswith((".yaml",".yml",".toml","/Dockerfile")) for p in paths):
+                        follow("get_config_changes", {"run_id":run_id}, "Review configuration changes")
+                    path = next((p for p in paths if p.endswith((".py",".sql"))),None)
+                    if path:
+                        follow("get_file_content", {"run_id":run_id,"path":path}, "Read a changed source file")
+
+                if tool == "get_file_content" and data["path"].endswith(".py"):
+                    definition = re.search(r"(?m)^\s*(?:async )?(?:def|class) (\w+)", data["excerpt"])
+                    if definition:
+                        follow("find_symbol", {"run_id":run_id,"path":data["path"],
+                                                "symbol":definition.group(1)}, "Locate the retrieved definition")
+
             # Dynamically discover a healthy baseline run from get_pipeline_runs without hardcoding IDs.
             if tool == "get_pipeline_runs" and not healthy_id:
                 for rec in recs:

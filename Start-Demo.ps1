@@ -16,6 +16,8 @@ try {
         & ./data_platform/start.ps1 -Browse -Lab
         $env:GROQ_API_KEY = $key
     }
+    python -B -m adapters.git_snapshot
+    if ($LASTEXITCODE) { throw 'Git evidence export failed' }
     docker compose --env-file data_platform/.env -f compose.review.yaml up -d --force-recreate --build --wait
     if ($LASTEXITCODE) { throw 'Reviewer startup failed.' }
     Write-Host 'Incident dashboard   http://127.0.0.1:8501'

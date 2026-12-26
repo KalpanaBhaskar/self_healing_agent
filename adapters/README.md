@@ -50,3 +50,34 @@ The operator can set process environment variables before running Python. The ch
 In Python, instantiate adapters.git_repository.Repository with local or github. history returns up to 20 commit IDs. files, read, changed_files and diff accept full commit IDs. diff compares a single path present at both revisions. The path inventory omits unsupported extensions, environment files, symlinks and submodules. File reads are UTF-8 and limited to 128 KiB. Large or truncated GitHub trees fail explicitly. The API performs GET requests only and rejects redirects.
 
 Source text is untrusted and may contain embedded credentials. Keep it internal and apply the evidence masking and injection checks before any future model integration. This check prints metadata only. A matching branch tip does not prove which commit ran in Docker. Run attribution and LangGraph tool integration are separate work.
+
+## Level 2 / Task 1C - Git evidence inside LangGraph
+
+With Docker Desktop, Python 3.10+, Git and the existing Groq setup, start from the repository root.
+
+~~~powershell
+.\Start-Demo.ps1
+.\tests\platform\run-lab.ps1 -Case healthy
+.\tests\platform\run-lab.ps1 -Case healthy
+.\Check-GitTools.ps1
+.\Check-GitTools.ps1 -EnvironmentName live
+~~~
+
+Two registered executions with an earlier successful load are needed per environment. The standalone check uses the latest eligible run, queries all eight tools through GuardedEvidenceClient and checks restricted requests. It does not generate incidents or call Groq. If runners are already registered, use Start-Demo.ps1 -ReviewOnly to update the reviewer alone.
+
+For an end-to-end exercise, run `.\tests\platform\run-lab.ps1 -Case schema` and select the newest failed Weather Lab run at http://127.0.0.1:8501. This controlled failure consumes Groq quota. Inspect Evidence and Trace. Existing reports are historical and are not automatically regenerated.
+
+| Tool | Evidence |
+|---|---|
+| get_deployed_version | Verified SHA, image, environment, repository and deployment ID |
+| get_last_healthy_version | Prior successful run and SHA for the same dataset, partition, environment and repository |
+| get_recent_commits | Up to five commits ending at the deployed version, never a newer branch head |
+| get_changed_files | Changed paths within the inspected scope |
+| get_commit_diff | Up to six files and 4,000 characters of historical diff with a truncation flag |
+| get_config_changes | Scoped Dockerfile, YAML and TOML differences |
+| get_file_content | Up to 20 lines and 2,000 characters from deployed or verified baseline source |
+| find_symbol | Python definition locations from static parsing without executing the code |
+
+The graph selects tools according to available evidence. Identical SHAs skip the diff. An empty scoped comparison is not evidence of a code regression. Changed source inspection is a first excerpt, not causal attribution. No automatic fixes.
+
+The host exports clean runner revisions plus up to 12 recent checkout commits at demo startup. The reviewer mounts output/git-snapshots read-only without mounting Git credentials or the checkout. Files come from committed local objects, including unpushed revisions. Only selected data_platform Python, Dockerfile, YAML, TOML and database/migrations SQL files are included. File and size limits apply. Protect the ignored local snapshots as source code. The Groq diagnosis prompt excludes raw Git excerpts and patch text. The reviewer treats missing snapshots as missing evidence. To refresh a known available revision use `python -B -m adapters.git_snapshot FULL_40_CHARACTER_SHA` from the host. No deployment is inferred from HEAD.

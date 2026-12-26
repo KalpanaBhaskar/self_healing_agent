@@ -6,6 +6,7 @@ import httpx
 import psycopg
 from psycopg.rows import dict_row
 
+from adapters.git_tools import TOOLS, git_evidence
 from adapters.evidence import _record, _empty
 
 
@@ -36,11 +37,31 @@ class PlatformClient:
             records.append(_record(kind, key, stamp or self.run["finished_at"],
                                    self.source + "/" + locator, payload))
         with connect(self.source) as db:
-            if name == "get_pipeline_runs":
-                history = rows(db, """SELECT run_id,status,finished_at FROM observability.run_evidence
-                    WHERE dataset_id='weather' AND partition_key=%s AND status='success'
-                    AND finished_at<%s ORDER BY finished_at DESC LIMIT 1""",
-                    self.run["partition_key"], self.run["started_at"])
+            if name in TOOLS:
+                result = rows(db, """SELECT r.*, (b.status='success' AND b.task='load'
+                      AND b.partition_key=r.partition_key AND b.dataset_id=r.dataset_id
+                      AND b.environment=r.environment AND b.repository=r.repository
+                      AND b.finished_at<=r.started_at AND b.git_state='clean'
+                      AND b.build_head=b.deployed_sha AND b.deployed_sha=r.base_sha) AS baseline_verified
+                    FROM observability.deployment_history r
+                    LEFT JOIN observability.deployment_history b ON b.run_id=r.baseline_run_id
+                    WHERE r.run_id=%s""", rid)
+                if not result:
+                    return _empty("Missing deployment history")
+                row = result[0]
+                try:
+                    kind, payload = git_evidence(name, args, row, self.source)
+                except (KeyError, TypeError, OSError, ValueError, IndexError, RecursionError):
+                    return _empty("Missing verified deployment, snapshot or permitted Git target")
+                add(kind, "git/"+rid+"/"+name, payload, row["started_at"])
+            elif name == "get_pipeline_runs":
+                history = rows(db, """SELECT b.run_id,b.status,b.finished_at
+                    FROM observability.deployment_history r
+                    JOIN observability.deployment_history b ON b.run_id=r.baseline_run_id
+                    WHERE r.run_id=%s AND b.partition_key=r.partition_key
+                    AND b.dataset_id=r.dataset_id AND b.repository=r.repository
+                    AND b.environment=r.environment AND b.status='success'
+                    AND b.task='load' AND b.finished_at<=r.started_at""", rid)
                 for h in history:
                     self.allowed.add(h["run_id"])
                     add("pipeline_runs","run/"+h["run_id"],dict(run_id=h["run_id"],status=h["status"]),h["finished_at"],h["run_id"])
@@ -63,10 +84,6 @@ class PlatformClient:
                     if p["response"] is not None:
                         add("raw_api_response","request/"+p["request_id"],
                             dict(http_status=p["http_status"],body=p["response"],validation_copy=p["validation_copy"]),p["received_at"])
-            elif name == "get_deployed_version":
-                for r in rows(db,"SELECT deployed_sha,base_sha,started_at FROM observability.run_evidence WHERE run_id=%s LIMIT 1",rid):
-                    if r["deployed_sha"]:
-                        add("deployment_metadata","deployment/"+rid,dict(deployed_sha=r["deployed_sha"],base_sha=r["base_sha"]),r["started_at"])
             elif name == "get_schema_history":
                 for h in rows(db,"""SELECT version_id,recorded_at,relation_name,columns_json
                     FROM observability.schema_history WHERE recorded_at<=%s ORDER BY version_id DESC LIMIT 2""", self.run["finished_at"]):
