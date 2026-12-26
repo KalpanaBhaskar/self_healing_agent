@@ -49,3 +49,17 @@ body.present #cities,body.present footer,body.present .top,body.present .crumb{d
 .fact small{display:block;margin-top:5px;font-variant-numeric:tabular-nums}
 .fact .support{border:0;padding:6px 0 0}.support summary{font-size:12px;color:var(--green)}
 .present .fact p{font-size:16px}.present .support:not([open]){display:none}
+
+.groupPanel{background:#eaf6f3;border:1px solid #bbdfd5;border-radius:12px;padding:16px;margin:0 0 18px;color:#124740}
+.groupPanel p{margin:6px 0;font-size:14px;line-height:1.5}
+.groupPanel div{display:flex;gap:7px;flex-wrap:wrap;margin-top:12px}
+.groupPanel button{background:white;border:1px solid #9ecac1;border-radius:7px;padding:7px 10px;font-size:12px;color:#124740}
+.groupPanel button[aria-pressed=true]{background:#135c53;color:white}
+
+#labGuide{margin:0 0 18px;border:1px solid var(--rule);background:white;padding:12px 18px;border-radius:12px}
+#labGuide summary{color:#135c53;cursor:pointer;font-weight:650}
+#labGuide p{margin:10px 0 4px}
+.labTools{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin-top:12px}
+.labTools code{background:#eff6f6;padding:10px;border-radius:6px;user-select:all;overflow-wrap:anywhere}
+.labTools select,.labTools button{border:1px solid #9ecac1;border-radius:7px;padding:9px;background:white;color:#124740}
+.labTools button{background:#135c53;color:white}

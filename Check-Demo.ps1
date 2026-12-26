@@ -24,11 +24,20 @@ try {
     $live | Format-Table partition_key,status,started_at,http_status
     if ($live.Count -ne 5 -or @($live | Where-Object { $_.status -notin 'success','running' -or ([datetimeoffset]::UtcNow - [datetimeoffset]$_.started_at).TotalMinutes -gt 15 }).Count) { throw 'Check scheduled city runs in Prefect. Allow one schedule interval after startup.' }
     if ($Rehearse -and ($i -eq 150 -or ($runs.status -join ',') -ne 'success,failed,failed,success')) {throw 'Fresh rehearsal did not complete as expected.'}
+    if (!$Rehearse) {
+        # Include older members when the four-run preview cuts through a group.
+        $ids = @($failed.run_id) + @($failed | ForEach-Object {if ($_.group) {$_.group.members.run_id}})
+        $failed = @($data.runs | Where-Object { $_.environment -eq 'lab' -and $_.status -eq 'failed' -and $_.run_id -in $ids })
+    }
+    $seen = @{}
     $classes = foreach ($r in $failed) {
-        $result = Invoke-RestMethod "$url/run/$($r.run_id)"
+        $reviewId = if ($r.review_id) { $r.review_id } else { $r.run_id }
+        if ($seen.ContainsKey($reviewId)) {continue}
+        $seen[$reviewId]=$true
+        $result = Invoke-RestMethod "$url/run/$reviewId"
         $p=$result.report
         if (($RequireGroq -or $Rehearse) -and ($p.usage.model_provider -ne 'groq' -or $p.usage.model_name -ne $before.model -or $p.usage.llm_calls -lt 2 -or $p.usage.total_tokens -lt 1)) {throw 'Missing fresh Groq usage'}
-        if ($p.run_id -ne $r.run_id -or $p.applied -or !$p.read_only_enforced -or !$result.trace.Count -or !$p.evidence.Count) {throw 'Missing or unsafe report'}
+        if ($p.run_id -ne $reviewId -or $p.applied -or !$p.read_only_enforced -or !$result.trace.Count -or !$p.evidence.Count) {throw 'Missing or unsafe report'}
         if ($Rehearse -and ($p.status -ne 'confirmed' -or !$p.rca.verification.passed)) {throw 'Check diagnosis and verification'}
         foreach ($step in $p.rca.causal_chain) {
             foreach ($id in $step.evidence_ids) {if ($id -notin $p.evidence.evidence_id) {throw 'Unresolved evidence reference'}}
@@ -37,5 +46,5 @@ try {
         $p.failure_class
     }
     if ($Rehearse -and ('schema_contract_change' -notin $classes -or 'data_quality_source_anomaly' -notin $classes)) {throw 'Diagnosis mismatch'}
-    Write-Host 'PASS: monitor and scheduled runs checked.' $failed.Count 'recent failed lab runs with reports.'
+    Write-Host 'PASS: monitor and scheduled runs checked.' $failed.Count 'failed lab runs covered by' $seen.Count 'reports.'
 } finally { Pop-Location }

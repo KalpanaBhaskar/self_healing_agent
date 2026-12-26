@@ -19,6 +19,7 @@ from agent.orchestrator import run_incident_agent
 from dashboard.compat import compatible
 from dashboard.report_loader import load_incident_bundle
 from main import write_html_report
+from monitoring.grouping import correlate
 from monitoring.health import warnings_for_schedule
 from monitoring.detector import AlertWriter, detect, DetectorConfig
 from monitoring.freshness import assess
@@ -26,6 +27,9 @@ from monitoring.values import assess_values
 from monitoring.silent import summarize
 from monitoring.volume import lab_batches, scheduled_batches
 
+GROUP_SECONDS = int(os.getenv("GROUP_WINDOW_SECONDS", "600"))
+if GROUP_SECONDS < 1:
+    raise ValueError("GROUP_WINDOW_SECONDS must be positive")
 SLA = int(os.getenv("FRESHNESS_SLA_MINUTES", "20"))
 if SLA <= 0:
     raise ValueError("FRESHNESS_SLA_MINUTES must be positive")
@@ -43,7 +47,7 @@ if not marker.exists():
     marker.touch()
 VOLUME_START = datetime.fromtimestamp(marker.stat().st_mtime, timezone.utc)
 WEB = Path(__file__).parent
-state = {"runs": [], "reports": [], "errors": ["Starting monitor"], "checked": None}
+state = {"lab_cases":json.loads((WEB/"lab_cases.json").read_text()), "runs": [], "reports": [], "errors": ["Starting monitor"], "checked": None}
 writer = AlertWriter(ROOT/"alerts", ROOT/"ledger.sqlite3")
 
 
@@ -60,6 +64,17 @@ def snapshot(source):
              WHERE run_id=recent.run_id AND stage='process' ORDER BY task_id DESC LIMIT 1
            ) m ON true
            ORDER BY recent.run_id,attempt DESC""")
+        failed = {r["run_id"]:r for r in runs if r["status"] == "failed"}
+        if failed:
+            if source == "lab":
+                for e in rows(db, """SELECT run_id,sqlstate,schema_version,md5(message) AS sql_digest
+                        FROM observability.lab_events WHERE run_id=ANY(%s)""", list(failed)):
+                    failed[e["run_id"]].update(e)
+            for q in rows(db, """SELECT run_id,errors FROM observability.quality_evidence
+                    WHERE run_id=ANY(%s) AND outcome='rejected'""", list(failed)):
+                errors = q.get("errors") or []
+                if errors and all(e.get("field") and e.get("rule") for e in errors):
+                    failed[q["run_id"]]["quality_signature"] = sorted((e["field"],e["rule"]) for e in errors)
         for row in runs:
             assess(row, CONFIG.source_stale_seconds)
         if source == "lab":
@@ -129,7 +144,8 @@ async def poll():
             jobs.pop(rid, None)
 
     while True:
-        errors, runs, pending = [], [], []
+        errors, runs, pending, groups = [], [], [], {}
+        existing = {f.name.split("_")[0] for f in ROOT.glob("*_approval_package.json")}
         try:
             async with httpx.AsyncClient(timeout=4) as client:
                 resp = await client.post(os.environ["PREFECT_API_URL"]+"/flow_runs/filter",
@@ -141,10 +157,19 @@ async def poll():
             prefect = {}
         for source in ("live","lab"):
             try:
-                for row in snapshot(source):
+                batch = snapshot(source)
+                for row in batch:
+                    row["environment"] = source
+                groups.update(correlate(batch, ROOT/(source+"-groups.sqlite3"), existing, GROUP_SECONDS))
+                for row in batch:
                     rid = row["run_id"]
                     row.update(environment=source,prefect=prefect.get(rid))
                     runs.append(row)
+                    if row.get("review_id", rid) != rid:
+                        for candidate in detect([], [row], [], config=CONFIG):
+                            if candidate.signal == (row.get("review_signal") or "task_failure"):
+                                writer.emit(candidate, timestamp=row["finished_at"])
+                        continue
                     if time.monotonic()>=retry.get(rid,0) and (row["status"]=="failed" or row.get("review_signal")) and row["finished_at"] and not (ROOT/(rid+"_approval_package.json")).exists():
                         for candidate in detect([], [row], [], config=CONFIG):
                             if row["status"] == "failed" or candidate.signal == row.get("review_signal"):
@@ -156,7 +181,8 @@ async def poll():
         reports = sorted(ROOT.glob("*_approval_package.json"),key=lambda f:f.stat().st_mtime,reverse=True)
         errors.extend(warnings_for_schedule(runs))
         errors.extend(list(failures.values())[-3:])
-        state.update(provider=ModelConfig().provider, model=ModelConfig().model_name, runs=runs,reports=[p.name.split("_")[0] for p in reports[:80]],
+        visible = {r["run_id"] for r in runs} | set(groups)
+        state.update(provider=ModelConfig().provider, model=ModelConfig().model_name, runs=runs,groups=groups,reports=[p.name.split("_")[0] for p in reports if p.name.split("_")[0] in visible],
                      errors=errors,checked=datetime.now(timezone.utc))
         if pending and not jobs:
             args = max(pending, key=lambda a:a[1]["started_at"])
@@ -180,6 +206,8 @@ class Handler(BaseHTTPRequestHandler):
         elif path.startswith("/api/run/") and path.split("/")[-1] in state["reports"]:
             rid=path.split("/")[-1]
             report=json.loads((ROOT/(rid+"_approval_package.json")).read_text())
+            if rid in state.get("groups", {}):
+                report["incident_group"] = state["groups"][rid]
             trace=[json.loads(l) for l in (ROOT/(rid+"_trace.jsonl")).read_text().splitlines() if l.strip()]
             data=json.dumps(dict(report=report,trace=trace)).encode()
             mime="application/json"

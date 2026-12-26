@@ -1,0 +1,22 @@
+{
+  "mixed": "Three city SQL failures, separate validation failure, restore and healthy control",
+  "healthy": "One real source reading",
+  "schema": "Rename a database column",
+  "quality": "Remove a required field from a validation copy",
+  "stale": "Replay an old observation",
+  "value": "Inject an impossible temperature",
+  "slow": "Delay a successful response",
+  "combined": "Delay, stale data and bad temperature in a single run",
+  "normal": "Expected batch volume",
+  "drop": "Missing cities",
+  "spike": "Extra delivery",
+  "duplicate": "Duplicate replaces another city",
+  "lookup": "Incorrect code lookup",
+  "sql": "Incorrect SQL reference",
+  "config": "Wrong field setting",
+  "multi": "Faulty commit followed by documentation",
+  "docs": "Documentation change and a local HTTP 503",
+  "undeployed": "Undeployed code and a local HTTP 503",
+  "unknown": "Missing deployment metadata",
+  "upstream": "Local HTTP 503 with unchanged code"
+}

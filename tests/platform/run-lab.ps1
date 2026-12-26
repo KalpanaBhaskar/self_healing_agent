@@ -1,4 +1,4 @@
-param([ValidateSet('healthy','schema','quality','stale','value','slow','combined','all','restore')][string]$Case='healthy')
+param([ValidateSet('healthy','schema','quality','stale','value','slow','combined','mixed','all','restore')][string]$Case='healthy')
 $ErrorActionPreference = 'Stop'
 $PSNativeCommandUseErrorActionPreference = $false
 function Invoke-LabSql([string]$Query) {
@@ -20,7 +20,38 @@ try {
     if (!$held) { throw 'Another lab session is running' }
     Restore-LabState
     if ($Case -eq 'restore') { return }
-    $cases = if ($Case -eq 'all') { 'healthy','schema','quality','healthy' } else { $Case }
+    if ($Case -eq 'mixed') {
+        try {
+            Invoke-LabSql 'ALTER TABLE processed.weather_readings RENAME COLUMN humidity_pct TO humidity_percent'
+            $log = docker compose --profile lab run --rm --no-deps -T -v "${PSScriptRoot}/group_batch.py:/app/group_batch.py:ro" labrunner python -m group_batch
+            if ($LASTEXITCODE) {throw "Multi-city lab failed"}
+            $members = @($log | ForEach-Object {if ($_ -match '^Member ([a-f0-9-]{36})$') {$Matches[1]}})
+            if ($members.Count -ne 3) {throw "Missing Prefect IDs"}
+            foreach ($member in $members) {
+                if ((Invoke-LabSql "SELECT count(*) FROM observability.lab_results WHERE run_id='$member' AND status='failed' AND sqlstate='42703'") -ne '1') {throw "Unexpected failure $member"}
+            }
+            Write-Host "Schema failures: $members"
+            # Keep the schema fault active. Validation must stop this run before SQL.
+            Invoke-LabSql "CREATE TRIGGER stage_lab_input AFTER INSERT ON raw.source_payloads FOR EACH ROW WHEN (NEW.content_type LIKE 'application/json%') EXECUTE FUNCTION raw.prepare_copy()"
+            $log = docker compose --profile lab run --rm --no-deps -T labrunner
+            $exit = $LASTEXITCODE
+            $other = Invoke-LabSql 'SELECT run_id FROM observability.runs ORDER BY started_at DESC LIMIT 1'
+            if (!$exit -or $other -in $members -or (Invoke-LabSql "SELECT count(*) FROM observability.lab_results WHERE run_id='$other' AND status='failed' AND test_copy AND errors->0->>'rule'='missing'") -ne '1') {throw "Missing independent validation failure"}
+            Write-Host "Independent validation failure: $other"
+        } finally { Restore-LabState }
+        for ($i=0; $i -lt 20; $i++) {
+            Start-Sleep -Seconds 2
+            $status = Invoke-RestMethod http://127.0.0.1:8501/api/status
+            $linked = @($status.runs | Where-Object run_id -in $members)
+            $otherRun = $status.runs | Where-Object run_id -eq $other
+            if ($linked.Count -eq 3 -and $linked[0].group.members.Count -eq 3 -and $otherRun) {break}
+        }
+        $lead = $linked[0].review_id
+        if (!$lead -or $lead -notin $members -or $linked.Count -ne 3 -or $linked[0].group.members.Count -ne 3 -or
+            @($linked | Where-Object review_id -ne $lead).Count -or !$otherRun -or $otherRun.group) {throw 'Expected three related alerts and one independent failure. Check dashboard status.'}
+        Write-Host "PASS grouping. Shared report $lead | Independent report $other"
+    }
+    $cases = if ($Case -eq 'mixed') { 'healthy' } elseif ($Case -eq 'all') { 'healthy','schema','quality','healthy' } else { $Case }
     foreach ($scenario in $cases) {
         $previous = Invoke-LabSql 'SELECT run_id FROM observability.runs ORDER BY started_at DESC LIMIT 1'
         $before = Invoke-LabSql 'SELECT md5(coalesce(jsonb_agg(to_jsonb(w) ORDER BY source_time)::text,chr(45))) FROM processed.weather_readings w'

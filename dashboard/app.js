@@ -7,7 +7,7 @@ const title=s=>String(s||"").replaceAll("_"," ").replace(/^./,x=>x.toUpperCase()
 const tag=(t,c="")=>`<span class="tag ${c}">${esc(t)}</span>`
 const env=r=>r.environment==="lab"?"Weather Lab":"Scheduled"
 const alertName=r=>({duplicate_delivery:"Duplicate delivery",slow_run:"Slow load",silent_failure:"Multiple alerts"})[r.review_signal]
-const state=r=>alertName(r)?tag(alertName(r),"gold"):r.value_alerts?tag("Value anomaly","gold"):r.volume_alert?tag("Volume "+r.volume.status,"gold"):r.stale?tag("Stale data","gold"):r.status==="success"?tag("Completed"):r.status==="failed"?tag("Failed","red"):tag("Running","gold")
+const state=r=>r.group&&r.review_id!==r.run_id?tag("Linked","gold"):r.group?tag(r.group.members.length+" alerts","red"):alertName(r)?tag(alertName(r),"gold"):r.value_alerts?tag("Value anomaly","gold"):r.volume_alert?tag("Volume "+r.volume.status,"gold"):r.stale?tag("Stale data","gold"):r.status==="success"?tag("Completed"):r.status==="failed"?tag("Failed","red"):tag("Running","gold")
 const details=(label,data)=>`<details><summary>${esc(label)}</summary><pre>${esc(JSON.stringify(data,null,2))}</pre></details>`
 const fact=(i,name,desc)=>`<div class="fact"><i>${i}</i><div><b>${esc(name)}</b><p>${esc(desc)}</p></div></div>`
 function valueText(f){
@@ -128,14 +128,30 @@ function overview(r,p){
    details('Score calculation',p.rca?.confidence_breakdown||{})+'</details>'
  return facts.join('')+limits
 }
+function groupPanel(r){
+ const g=r.group
+ if(!g)return ""
+ const lead=g.incident_id
+ return '<section class="groupPanel"><b>'+g.members.length+' alerts · 1 investigation · '+g.partitions+' affected cities</b>'+
+   '<p>'+esc(g.reason)+' Grouped within '+(g.window_seconds/60)+' minutes. Shared cause requires review.</p>'+
+   '<small>'+esc(title(g.severity))+' severity · '+esc(g.severity_reason)+'</small><div>'+
+   g.members.map(m=>'<button data-member="'+esc(m.run_id)+'" aria-pressed="'+(m.run_id===r.run_id)+'">'+
+     esc(m.partition)+' · '+esc(m.run_id.slice(0,8))+(m.run_id===lead?' · Report':'')+'</button>').join("")+'</div></section>'
+}
 function render(){
  graphSizer?.disconnect()
  $("detail").classList.toggle("graphMode",tab==="Trace graph" && !!report)
  const r=model.runs.find(x=>x.run_id===selected)
  if(!r){$("detail").innerHTML=`<h2>No ${filter==="lab"?"lab":"scheduled"} runs yet</h2><p>Waiting for the next flow. This page refreshes automatically.</p>`;return}
  const p=report
- const header=`<div class="flex"><span class="kicker">${env(r)} &nbsp; / &nbsp; ${esc(r.partition_key)}</span><div class="grow"></div>${state(r)}${p?tag(p.status==="confirmed"?"Cause confirmed":title(p.status),p.status==="confirmed"?"":"gold"):""}</div>`
+ const header=groupPanel(r)+`<div class="flex"><span class="kicker">${env(r)} &nbsp; / &nbsp; ${esc(r.partition_key)}</span><div class="grow"></div>${state(r)}${p?tag(p.status==="confirmed"?"Cause confirmed":title(p.status),p.status==="confirmed"?"":"gold"):""}</div>`
  const meta=`<div class="muted">${date(r.started_at)} · ${time(r.started_at)} local &nbsp; / &nbsp; Run ${esc(selected.slice(0,8))} &nbsp; / &nbsp; ${esc(title(r.task))}${p?" / Report: "+esc(p.usage.model_provider)+" / "+esc(p.usage.model_name)+" / "+esc(p.usage.total_tokens)+" tokens":""}</div>`
+ if(r.group && r.review_id!==r.run_id){
+   $("detail").innerHTML=header+"<h2>Linked alert</h2>"+meta+fact(1,"This run",esc(r.partition_key)+" · "+esc(r.status)+" · "+esc(r.task))+
+     fact(2,"Shared investigation","Select the city marked Report above to inspect the evidence and trace for the first run.")+
+     details("Individual run record",r)
+   return
+ }
  if(!p && alertName(r)){
    $("detail").innerHTML=header+"<h2>"+alertName(r)+"</h2>"+meta+Object.entries(r.issues).map(([k,v],i)=>fact(i+1,title(k),esc(v))).join("")+"<p>Waiting for the investigation report.</p>"
    return
@@ -159,9 +175,25 @@ function render(){
  <div class="links"><a href="http://127.0.0.1:4200" target="_blank" rel="noopener">Open Prefect ↗</a><button id="download">Download report ↓</button></div>`
  if(tab==="Trace graph") renderGraph(r,p,trace)
  else $("panel").innerHTML=tab==="Overview"?overview(r,p):tab==="Trace"?trace.map(t=>details(`${time(t.timestamp)}   ·   ${title(t.stage)} / ${title(t.event_type)}`,t.data)).join(""):tab==="Evidence"?p.evidence.map(e=>details(`${e.run_id===selected?"Incident":"Baseline"}   ·   ${title(e.source)}   ·   ${time(e.observed_at)}`,e)).join(""):p.hypotheses.map(h=>details(`${title(h.status)}   ·   ${h.claim}`,h)).join("")||"No hypotheses available."
- $("download").onclick=()=>{let a=document.createElement("a");a.href=URL.createObjectURL(new Blob([JSON.stringify(p,null,2)],{type:"application/json"}));a.download=selected+".json";a.click();setTimeout(()=>URL.revokeObjectURL(a.href),500)}
+ $("download").onclick=()=>{let a=document.createElement("a");a.href=URL.createObjectURL(new Blob([JSON.stringify(r.group?{...p,incident_group:r.group}:p,null,2)],{type:"application/json"}));a.download=selected+".json";a.click();setTimeout(()=>URL.revokeObjectURL(a.href),500)}
+}
+function showLabCase(){
+ const code=$("labCase").value
+ $("labCommand").textContent=".\\Run-FailureLab.ps1 -Case "+code
+ $("labDescription").textContent=model.lab_cases[code]
+ $("copyLab").textContent="Copy command"
+}
+$("labCase").onchange=showLabCase
+$("copyLab").onclick=async()=>{
+ try{await navigator.clipboard.writeText($("labCommand").textContent);$("copyLab").textContent="Copied"}
+ catch{$("copyLab").textContent="Select command to copy"}
 }
 function list(){
+ $("labGuide").hidden=filter!=="lab"
+ if(!$("labCase").options.length && model.lab_cases){
+   for(const code of Object.keys(model.lab_cases))$("labCase").add(new Option(title(code),code))
+   showLabCase()
+ }
  const runs=model.runs.filter(r=>r.environment===filter)
  $("count").textContent=runs.length+" runs"
  $("runs").innerHTML=runs.slice(0,50).map(r=>`<button class="row ${r.run_id===selected?"on":""}" data-run="${esc(r.run_id)}"><div><b>${esc(r.partition_key)} · ${esc(title(r.task))}</b><small>${date(r.started_at)} · ${time(r.started_at)} · ${esc(r.run_id.slice(0,8))}</small></div>${state(r)}</button>`).join("")
@@ -196,11 +228,15 @@ async function refresh(){
  const target=filter==="live" && !selected ? runs[0] : fail||runs[0]
  if(!runs.some(r=>r.run_id===selected)||(follow&&fail&&newest!==fail.run_id)){
  newest=fail?.run_id;if(tab!=="Trace graph")tab="Overview";await choose(target?.run_id)
- }else{list();if(!report)await choose(selected)}
+ }else{list();if(!report){
+   const member=runs.find(x=>x.run_id===selected)
+   if(!member?.group || member.review_id===selected || member.group.members.length!==document.querySelectorAll("[data-member]").length)await choose(selected)
+ }
+ else if((runs.find(x=>x.run_id===selected)?.group?.members.length||0)!==(report.incident_group?.members.length||0))await choose(selected)}
  }catch(e){$("health").textContent="Reconnecting…"}finally{loading=false}
 }
 $("filters").onclick=e=>{if(!e.target.dataset.filter)return;filter=e.target.dataset.filter;document.querySelectorAll("[data-filter]").forEach(b=>b.classList.toggle("on",b.dataset.filter===filter));selected=null;follow=true;newest=null;refresh()}
 $("runs").onclick=e=>{const b=e.target.closest("[data-run]");if(b){follow=true;if(tab!=="Trace graph")tab="Overview";choose(b.dataset.run)}}
-$("detail").onclick=e=>{if(e.target.dataset.tab){tab=e.target.dataset.tab;render()}}
+$("detail").onclick=e=>{if(e.target.dataset.member){follow=false;tab="Overview";choose(e.target.dataset.member);return}if(e.target.dataset.tab){tab=e.target.dataset.tab;render()}}
 $("focus").onclick=()=>{$("focus").textContent=document.body.classList.toggle("present")?"Exit presentation":"Present"}
 refresh();setInterval(refresh,3500)
