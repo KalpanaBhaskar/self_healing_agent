@@ -22,6 +22,7 @@ from main import write_html_report
 from monitoring.health import warnings_for_schedule
 from monitoring.detector import AlertWriter, detect, DetectorConfig
 from monitoring.freshness import assess
+from monitoring.volume import lab_batches, scheduled_batches
 
 SLA = int(os.getenv("FRESHNESS_SLA_MINUTES", "20"))
 if SLA <= 0:
@@ -30,6 +31,11 @@ CONFIG = DetectorConfig(source_stale_seconds=SLA * 60)
 
 ROOT = Path("output/integrated")
 ROOT.mkdir(parents=True, exist_ok=True)
+PARTITIONS = tuple(json.loads(Path("data_platform/datasets/cities.json").read_text()))
+marker = ROOT / "volume-start"
+if not marker.exists():
+    marker.touch()
+VOLUME_START = datetime.fromtimestamp(marker.stat().st_mtime, timezone.utc)
 WEB = Path(__file__).parent
 state = {"runs": [], "reports": [], "errors": ["Starting monitor"], "checked": None}
 writer = AlertWriter(ROOT/"alerts", ROOT/"ledger.sqlite3")
@@ -39,13 +45,21 @@ def snapshot(source):
     with connect(source) as db:
         runs = rows(db, """SELECT DISTINCT ON (recent.run_id) recent.run_id,partition_key,started_at,
            finished_at,status,task,http_status,duration_ms,deployed_sha,
-           w.received_at,w.response->'current'->>'time' AS observed_at
+           m.scheduled_at,m.accepted_rows,w.received_at,w.response->'current'->>'time' AS observed_at
            FROM (SELECT * FROM observability.run_evidence WHERE dataset_id='weather'
            ORDER BY started_at DESC LIMIT 180) recent
            LEFT JOIN observability.weather_evidence w USING(request_id,run_id)
+           LEFT JOIN LATERAL (
+             SELECT scheduled_at,accepted_rows FROM observability.metrics
+             WHERE run_id=recent.run_id AND stage='process' ORDER BY task_id DESC LIMIT 1
+           ) m ON true
            ORDER BY recent.run_id,attempt DESC""")
         for row in runs:
             assess(row, CONFIG.source_stale_seconds)
+        if source == "lab":
+            lab_batches(runs, ROOT/"volume-batches", PARTITIONS)
+        else:
+            scheduled_batches(runs, PARTITIONS, datetime.now(timezone.utc), VOLUME_START)
         return runs
 
 
@@ -65,6 +79,8 @@ async def investigate(source, row, candidate):
         trace.replace(trace.with_suffix(".previous"))
     if row.get("stale"):
         alert = dict(alert, freshness_lag_minutes=row["source_age_seconds"]/60)
+    if row.get("volume_alert"):
+        alert = dict(alert, metadata={"volume": row["volume"]})
     cfg = AgentConfig(freshness_sla_minutes=SLA, save_report_json=False, memory_db_path=ROOT/"memory.sqlite3",
                       checkpoint_db_path=ROOT/"checkpoints.sqlite3")
     result = await run_incident_agent(dict(alert,incident_id=rid),trace,config=cfg,
@@ -116,7 +132,7 @@ async def poll():
                     rid = row["run_id"]
                     row.update(environment=source,prefect=prefect.get(rid))
                     runs.append(row)
-                    if time.monotonic()>=retry.get(rid,0) and (row["status"]=="failed" or row.get("stale")) and row["finished_at"] and not (ROOT/(rid+"_approval_package.json")).exists():
+                    if time.monotonic()>=retry.get(rid,0) and (row["status"]=="failed" or row.get("stale") or row.get("volume_alert")) and row["finished_at"] and not (ROOT/(rid+"_approval_package.json")).exists():
                         for candidate in detect([], [row], [], config=CONFIG):
                             pending.append((source,row,candidate))
             except Exception:

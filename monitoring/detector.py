@@ -21,7 +21,7 @@ import httpx
 
 
 LOG = logging.getLogger("monitoring.detector")
-ALERT_SIGNALS = {"task_failure", "missed_run", "stale_run", "stale_data", "schema_drift"}
+ALERT_SIGNALS = {"task_failure", "missed_run", "stale_run", "stale_data", "volume_anomaly", "schema_drift"}
 FAILED_STATES = {"failed", "crashed"}
 
 
@@ -125,6 +125,8 @@ def detect(
             metric_failed_runs.add(run_id)
             add(run_id, task, city, "task_failure")
 
+        if status == "success" and row.get("volume_alert"):
+            add(run_id, task, city, "volume_anomaly")
         source_age = row.get("source_age_seconds")
         if source_age is not None:
             try:

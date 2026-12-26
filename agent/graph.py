@@ -510,7 +510,7 @@ def build_investigation_graph(deps: GraphDependencies):
                     log_text = str(payload.get("log_text") or "")
                     feats = extract_error_features(log_text)
                     explicit_false = bool(payload.get("false_alarm")) or "transient retry recovered" in log_text.lower()
-                    if sig.signal != "stale_data" and status_str == "success" and not feats["has_error"] and not payload.get("conflict_flag"):
+                    if sig.signal not in ("stale_data", "volume_anomaly") and status_str == "success" and not feats["has_error"] and not payload.get("conflict_flag"):
                         is_false_alarm = True
                         false_alarm_reason = (
                             f"Alert '{sig.signal}' fired for run '{sig.run_id}', but task log "
@@ -1227,6 +1227,24 @@ def build_investigation_graph(deps: GraphDependencies):
                 missing_strings.append("Source publication history is needed to explain the delay.")
                 rejected_hyps = []
                 finding = None
+        if sig.get("signal") == "volume_anomaly" and getattr(deps.evidence_client, "platform_tools", False):
+            raw = next((e for e in evidence if e["run_id"] == sig["run_id"]
+                        and e["source"] == "raw_api_response" and e["payload"].get("volume")), None)
+            failure_class, domain, first_comp = "data_quality_source_anomaly", "data_quality", "ingestion"
+            status, finding, rejected_hyps = "uncertain", None, []
+            symptom = "The batch size differed from the expected volume."
+            root_cause = immediate_failure = "Batch counts could not be verified."
+            impact = "Batch totals may be unreliable. Downstream effects have not been measured."
+            if application == "lab":
+                impact = "Only the isolated Weather Lab batch is affected."
+            if raw:
+                v = raw["payload"]["volume"]
+                immediate_failure = f"Volume {v['status']}. The batch accepted {v['actual']} observations, expected {v['expected']}."
+                root_cause = immediate_failure + " The reason for the difference is unverified."
+                causal_chain_objs = [dict(step=1, component=first_comp, role="root_cause",
+                    description=immediate_failure, evidence_ids=[raw["evidence_id"]])]
+            missing_strings.append("Check scheduling and delivery logs for the full batch.")
+            state["classification_reasoning"] = root_cause
         from agent.attribution import attribute
         attribution = attribute(evidence, sig["run_id"], finding, status == "confirmed", is_false_alarm)
         deps.trace.log_event("verify","git_attribution",attribution)
