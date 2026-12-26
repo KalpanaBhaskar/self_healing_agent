@@ -22,6 +22,7 @@ from main import write_html_report
 from monitoring.health import warnings_for_schedule
 from monitoring.detector import AlertWriter, detect, DetectorConfig
 from monitoring.freshness import assess
+from monitoring.values import assess_values
 from monitoring.volume import lab_batches, scheduled_batches
 
 SLA = int(os.getenv("FRESHNESS_SLA_MINUTES", "20"))
@@ -31,6 +32,7 @@ CONFIG = DetectorConfig(source_stale_seconds=SLA * 60)
 
 ROOT = Path("output/integrated")
 ROOT.mkdir(parents=True, exist_ok=True)
+VALUE_RULES = json.loads(Path("monitoring/value_rules.json").read_text(encoding="utf-8-sig"))
 PARTITIONS = tuple(json.loads(Path("data_platform/datasets/cities.json").read_text()))
 marker = ROOT / "volume-start"
 if not marker.exists():
@@ -45,7 +47,7 @@ def snapshot(source):
     with connect(source) as db:
         runs = rows(db, """SELECT DISTINCT ON (recent.run_id) recent.run_id,partition_key,started_at,
            finished_at,status,task,http_status,duration_ms,deployed_sha,
-           m.scheduled_at,m.accepted_rows,w.received_at,w.response->'current'->>'time' AS observed_at
+           m.scheduled_at,m.accepted_rows,w.received_at,w.response->'current' AS reading,w.response->'current'->>'time' AS observed_at
            FROM (SELECT * FROM observability.run_evidence WHERE dataset_id='weather'
            ORDER BY started_at DESC LIMIT 180) recent
            LEFT JOIN observability.weather_evidence w USING(request_id,run_id)
@@ -56,6 +58,7 @@ def snapshot(source):
            ORDER BY recent.run_id,attempt DESC""")
         for row in runs:
             assess(row, CONFIG.source_stale_seconds)
+        assess_values(runs, VALUE_RULES)
         if source == "lab":
             lab_batches(runs, ROOT/"volume-batches", PARTITIONS)
         else:
@@ -81,6 +84,8 @@ async def investigate(source, row, candidate):
         alert = dict(alert, freshness_lag_minutes=row["source_age_seconds"]/60)
     if row.get("volume_alert"):
         alert = dict(alert, metadata={"volume": row["volume"]})
+    if row.get("value_alerts"):
+        alert = dict(alert, metadata={**alert.get("metadata", {}), "value_alerts":row["value_alerts"]})
     cfg = AgentConfig(freshness_sla_minutes=SLA, save_report_json=False, memory_db_path=ROOT/"memory.sqlite3",
                       checkpoint_db_path=ROOT/"checkpoints.sqlite3")
     result = await run_incident_agent(dict(alert,incident_id=rid),trace,config=cfg,
@@ -132,7 +137,7 @@ async def poll():
                     rid = row["run_id"]
                     row.update(environment=source,prefect=prefect.get(rid))
                     runs.append(row)
-                    if time.monotonic()>=retry.get(rid,0) and (row["status"]=="failed" or row.get("stale") or row.get("volume_alert")) and row["finished_at"] and not (ROOT/(rid+"_approval_package.json")).exists():
+                    if time.monotonic()>=retry.get(rid,0) and (row["status"]=="failed" or row.get("stale") or row.get("volume_alert") or row.get("value_alerts")) and row["finished_at"] and not (ROOT/(rid+"_approval_package.json")).exists():
                         for candidate in detect([], [row], [], config=CONFIG):
                             pending.append((source,row,candidate))
             except Exception:

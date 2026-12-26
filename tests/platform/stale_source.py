@@ -3,6 +3,7 @@ from datetime import datetime, timedelta, timezone
 from http.server import BaseHTTPRequestHandler, HTTPServer
 import json
 import os
+import sys
 import threading
 
 import requests
@@ -15,7 +16,15 @@ lat, lon = flow.CITIES["Chennai"]
 response = requests.get(flow.URL, params=dict(flow.PARAMS, latitude=lat, longitude=lon), timeout=15)
 response.raise_for_status()
 body = response.json()
-body["current"]["time"] = (datetime.now(timezone.utc) - timedelta(minutes=25)).strftime("%Y-%m-%dT%H:%M:%S")
+case = sys.argv[1] if len(sys.argv) > 1 else "stale"
+if case == "value":
+    body["current"]["temperature_2m"] = 3500.0
+    # Separate this synthetic observation from the regular reading.
+    body["current"]["time"] = datetime.now(timezone.utc).isoformat()
+elif case == "stale":
+    body["current"]["time"] = (datetime.now(timezone.utc) - timedelta(minutes=25)).strftime("%Y-%m-%dT%H:%M:%S")
+else:
+    raise ValueError("Unsupported lab case")
 
 
 class Replay(BaseHTTPRequestHandler):

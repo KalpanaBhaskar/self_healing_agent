@@ -1,0 +1,5 @@
+{
+  "temperature_2m": {"label":"Temperature","unit":"°C","min":-60,"max":60,"max_shift":12},
+  "wind_speed_10m": {"label":"Wind speed","unit":"km/h","min":0,"max":200},
+  "precipitation": {"label":"Precipitation","unit":"mm","min":0,"max":150}
+}
