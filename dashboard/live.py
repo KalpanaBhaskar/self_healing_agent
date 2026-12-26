@@ -131,7 +131,7 @@ class Handler(BaseHTTPRequestHandler):
         if path=="/api/status":
             data=json.dumps(state,default=str).encode()
             mime="application/json"
-        elif path in ("/","/app.js","/style.css"):
+        elif path in ("/","/app.js","/graph.js","/style.css"):
             file=WEB/("index.html" if path=="/" else path[1:])
             data=file.read_bytes()
             mime=mimetypes.guess_type(file)[0]

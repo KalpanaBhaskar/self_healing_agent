@@ -29,6 +29,8 @@ function overview(r,p){
  return facts.map(([h,d],i)=>fact(i+1,h,d)).join("")+details("Confidence and limitations",{basis:"Evidence coverage, not a probability",severity:p.severity_justification,missing:p.missing_evidence,score:p.rca.confidence_breakdown})
 }
 function render(){
+ graphSizer?.disconnect()
+ $("detail").classList.toggle("graphMode",tab==="Trace graph" && !!report)
  const r=model.runs.find(x=>x.run_id===selected)
  if(!r){$("detail").innerHTML=`<h2>No ${filter==="lab"?"lab":"scheduled"} runs yet</h2><p>Waiting for the next flow. This page refreshes automatically.</p>`;return}
  const p=report
@@ -39,9 +41,10 @@ function render(){
  const stats=[["Evidence score",Math.round(100*p.confidence)+"%"],["Evidence",p.evidence.length],["Tool calls",p.usage.tool_calls],["Investigation",Number(p.usage.duration_seconds).toFixed(2)+" s"]]
  $("detail").innerHTML=header+`<h2>${esc(titles[p.failure_class]||title(p.failure_class))}</h2>`+meta+
  `<section class="finding"><div class="kicker">${p.status==="confirmed"?"Root cause":"Assessment"} · ${esc(p.severity)} severity</div><p>${esc(p.root_cause)}</p></section><div class="stats">${stats.map(([k,v])=>`<div><small>${k}</small><b>${esc(v)}</b></div>`).join("")}</div>
- <div class="tabs">${["Overview","Evidence","Hypotheses","Trace"].map(t=>`<button class="${tab===t?"on":""}" data-tab="${t}">${t}</button>`).join("")}</div><div id="panel"></div>
+ <div class="tabs">${["Overview","Trace graph","Evidence","Hypotheses","Trace"].map(t=>`<button class="${tab===t?"on":""}" data-tab="${t}">${t}</button>`).join("")}</div><div id="panel"></div>
  <div class="links"><a href="http://127.0.0.1:4200" target="_blank" rel="noopener">Open Prefect ↗</a><button id="download">Download report ↓</button></div>`
- $("panel").innerHTML=tab==="Overview"?overview(r,p):tab==="Trace"?trace.map(t=>details(`${time(t.timestamp)}   ·   ${title(t.stage)} / ${title(t.event_type)}`,t.data)).join(""):tab==="Evidence"?p.evidence.map(e=>details(`${e.run_id===selected?"Incident":"Baseline"}   ·   ${title(e.source)}   ·   ${time(e.observed_at)}`,e)).join(""):p.hypotheses.map(h=>details(`${title(h.status)}   ·   ${h.claim}`,h)).join("")||"No hypotheses available."
+ if(tab==="Trace graph") renderGraph(r,p,trace)
+ else $("panel").innerHTML=tab==="Overview"?overview(r,p):tab==="Trace"?trace.map(t=>details(`${time(t.timestamp)}   ·   ${title(t.stage)} / ${title(t.event_type)}`,t.data)).join(""):tab==="Evidence"?p.evidence.map(e=>details(`${e.run_id===selected?"Incident":"Baseline"}   ·   ${title(e.source)}   ·   ${time(e.observed_at)}`,e)).join(""):p.hypotheses.map(h=>details(`${title(h.status)}   ·   ${h.claim}`,h)).join("")||"No hypotheses available."
  $("download").onclick=()=>{let a=document.createElement("a");a.href=URL.createObjectURL(new Blob([JSON.stringify(p,null,2)],{type:"application/json"}));a.download=selected+".json";a.click();setTimeout(()=>URL.revokeObjectURL(a.href),500)}
 }
 function list(){
@@ -78,12 +81,12 @@ async function refresh(){
  const fail=runs.find(r=>r.status==="failed")
  const target=filter==="live" && !selected ? runs[0] : fail||runs[0]
  if(!runs.some(r=>r.run_id===selected)||(follow&&fail&&newest!==fail.run_id)){
- newest=fail?.run_id;tab="Overview";await choose(target?.run_id)
+ newest=fail?.run_id;if(tab!=="Trace graph")tab="Overview";await choose(target?.run_id)
  }else{list();if(!report)await choose(selected)}
  }catch(e){$("health").textContent="Reconnecting…"}finally{loading=false}
 }
 $("filters").onclick=e=>{if(!e.target.dataset.filter)return;filter=e.target.dataset.filter;document.querySelectorAll("[data-filter]").forEach(b=>b.classList.toggle("on",b.dataset.filter===filter));selected=null;follow=true;newest=null;refresh()}
-$("runs").onclick=e=>{const b=e.target.closest("[data-run]");if(b){follow=true;tab="Overview";choose(b.dataset.run)}}
+$("runs").onclick=e=>{const b=e.target.closest("[data-run]");if(b){follow=true;if(tab!=="Trace graph")tab="Overview";choose(b.dataset.run)}}
 $("detail").onclick=e=>{if(e.target.dataset.tab){tab=e.target.dataset.tab;render()}}
 $("focus").onclick=()=>{$("focus").textContent=document.body.classList.toggle("present")?"Exit presentation":"Present"}
 refresh();setInterval(refresh,3500)

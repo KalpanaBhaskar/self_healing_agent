@@ -49,6 +49,15 @@ flowchart LR
 
 The weather runner stores the original response before validation. A successful HTTP request alone cannot prove the load succeeded. Prefect controls when work starts. PostgreSQL preserves the operational facts the agent checks.
 
+## Read an investigation as a graph
+
+Select a failed run in Current and open **Trace graph** after its report is available. **Present** gives the graph the full dashboard width. The graph uses stored report and trace data, so opening it does not run another model request.
+
+- Follow the signal through the evidence cited by the report's causal steps to the final finding. Arrows show how evidence supports a conclusion. They do not imply that one tool caused another to run.
+- Select an evidence card to see its records and matching tool calls. The numbers refer to event sequence IDs in **Trace**. Baseline records are labelled separately.
+- **Ruled out** shows rejected hypotheses. **Additional checks** lists calls outside the cited chain. **Execution order** groups consecutive events by their recorded stage, preserving repeated investigation rounds.
+- A missing citation does not create an evidence card. The graph only marks a cause as confirmed when the report is confirmed, verification passed and the referenced records are present.
+
 ## From signal to report
 
 ~~~mermaid
