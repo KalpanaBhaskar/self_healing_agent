@@ -15,11 +15,5 @@ try {
     }
     Get-Content -Raw "$PSScriptRoot/lab_setup.sql" | docker compose exec -T labdb psql -U postgres -d platform -v ON_ERROR_STOP=1
     if ($LASTEXITCODE) { throw 'Lab setup failed' }
-    $head = git rev-parse HEAD
-    if ($LASTEXITCODE) { throw 'Cannot resolve Git revision' }
-    $changes = git status --porcelain --untracked-files=all -- . ../database
-    if ($LASTEXITCODE) { throw 'Cannot read Git status' }
-    $state = if ($changes) { 'dirty' } else { 'clean' }
-    docker compose --profile lab build --build-arg "GIT_HEAD=$head" --build-arg "GIT_STATE=$state" labrunner
-    if ($LASTEXITCODE) { throw 'Lab build failed' }
+    & "$PSScriptRoot/../../data_platform/build-runner.ps1" -EnvironmentName lab
 } finally { Pop-Location }

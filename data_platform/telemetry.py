@@ -27,14 +27,31 @@ def record_build(db, run, scheduled_at, config, contract):
         (build_id,git_head,git_state,source_hash,config_version,config)
         VALUES (%s,%s,%s,%s,%s,%s) ON CONFLICT DO NOTHING""",
         (build, head, state, source_hash, version, Jsonb(config)))
-    db.execute("""UPDATE observability.runs AS r SET build_id=%s,scheduled_at=%s,
-        config_version=%s,schema_version=%s,deployed_sha=%s,
-        base_sha=(SELECT prev.deployed_sha FROM observability.runs prev
-          WHERE prev.dataset_id=r.dataset_id AND prev.partition_key=r.partition_key
-          AND prev.status='success' AND prev.task='load' AND prev.finished_at <= r.started_at
-          ORDER BY prev.finished_at DESC LIMIT 1)
-        WHERE r.run_id=%s""",
-        (build, scheduled_at, version, schema, head if state == "clean" else None, run))
+    deployment = os.getenv("PLATFORM_DEPLOYMENT_ID") or None
+    environment = "lab" if os.getenv("PLATFORM_HOST") == "labdb" else "live"
+    # Resolve the baked ID, never the current branch tip. Older/unregistered images
+    # remain unattributed rather than borrowing another deployment's identity.
+    db.execute("""WITH matched AS (
+          SELECT * FROM observability.deployments
+          WHERE deployment_id=%s AND environment=%s AND git_head=%s AND git_state=%s
+        ), baseline AS (
+          SELECT prev.run_id,prev.deployed_sha
+          FROM observability.runs r
+          JOIN observability.runs prev ON prev.dataset_id=r.dataset_id
+            AND prev.partition_key=r.partition_key AND prev.finished_at <= r.started_at
+          JOIN observability.deployments d ON d.deployment_id=prev.deployment_id
+          JOIN matched m ON d.environment=m.environment AND d.repository=m.repository
+          WHERE r.run_id=%s AND prev.status='success' AND prev.task='load'
+          ORDER BY prev.finished_at DESC,prev.run_id DESC LIMIT 1
+        )
+        UPDATE observability.runs SET build_id=%s,scheduled_at=%s,
+          config_version=%s,schema_version=%s,
+          deployment_id=(SELECT deployment_id FROM matched),
+          deployed_sha=(SELECT git_head FROM matched WHERE git_state='clean'),
+          baseline_run_id=(SELECT run_id FROM baseline),
+          base_sha=(SELECT deployed_sha FROM baseline)
+        WHERE run_id=%s""",
+        (deployment, environment, head, state, run, build, scheduled_at, version, schema, run))
     print(f"Build {build[:12]} | git={state} | config={version[:12]}")
 
 

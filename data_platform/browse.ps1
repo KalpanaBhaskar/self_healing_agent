@@ -25,7 +25,7 @@ CREATE OR REPLACE VIEW raw.weather_preview AS
   JOIN observability.runs r USING(run_id)
   WHERE r.dataset_id='weather' AND a.http_status BETWEEN 200 AND 299;
 GRANT SELECT ON raw.weather_preview TO platform_viewer;
-GRANT SELECT ON observability.schema_history TO platform_viewer;
+GRANT SELECT ON observability.deployment_history, observability.schema_history TO platform_viewer;
 GRANT SELECT ON observability.metrics, observability.builds,
   observability.task_metrics TO platform_viewer;
 GRANT SELECT ON processed.weather_aggregates, processed.weather_hourly,
