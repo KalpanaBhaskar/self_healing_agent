@@ -755,10 +755,16 @@ def build_investigation_graph(deps: GraphDependencies):
                         planned.append(dict(tool=name, args=params, purpose=purpose))
                 data = recs[0]["payload"]
                 if tool == "get_deployed_version" and args.get("run_id") == run_id:
+                    if any(e["run_id"] == run_id and e["source"] == "prefect_logs"
+                           and e["payload"].get("application_frame") for e in evidence):
+                        follow("get_runtime_location", {"run_id":run_id}, "Verify traceback against deployed source")
                     follow("get_recent_commits", {"run_id":run_id}, "Inspect history rooted at deployment")
                     if data.get("base_sha"):
                         follow("get_last_healthy_version", {"run_id":run_id}, "Confirm healthy revision")
                         follow("get_changed_files", {"run_id":run_id}, "Identify changed pipeline files")
+                if tool == "get_runtime_location":
+                    follow("get_file_content", {"run_id":run_id,"path":data["path"],"line":data["line"]},
+                           "Inspect the failing source line")
                 if tool == "get_changed_files":
                     paths = data.get("files", [])
                     if data["base_sha"] != data["deployed_sha"]:
@@ -767,7 +773,7 @@ def build_investigation_graph(deps: GraphDependencies):
                     if any(p.endswith((".yaml",".yml",".toml","/Dockerfile")) for p in paths):
                         follow("get_config_changes", {"run_id":run_id}, "Review configuration changes")
                     path = next((p for p in paths if p.endswith((".py",".sql"))),None)
-                    if path:
+                    if path and not any(e["source"] == "code_location" for e in evidence):
                         follow("get_file_content", {"run_id":run_id,"path":path}, "Read a changed source file")
 
                 if tool == "get_file_content" and data["path"].endswith(".py"):
@@ -1161,7 +1167,7 @@ def build_investigation_graph(deps: GraphDependencies):
             impact = "This run did not refresh its destination. Downstream impact has not been measured."
             if finding:
                 failure_class, first_comp, root_cause, support = finding
-                domain = "schema" if first_comp == "load" else "data_quality"
+                domain = {"load":"schema", "validate":"data_quality", "transform":"code_defect"}[first_comp]
                 immediate_failure = root_cause
                 causal_chain_objs = [dict(step=1, component=first_comp, role="root_cause",
                     description=root_cause, evidence_ids=[e["evidence_id"] for e in support])]
@@ -1180,7 +1186,7 @@ def build_investigation_graph(deps: GraphDependencies):
                         status="rejected", reasoning="The field is present in the retrieved source and absent from the validation copy.",
                         contradicting_evidence=refs))
                 deps.trace.log_event("verify","corroborated",{"claim":root_cause,"references":causal_chain_objs[0]["evidence_ids"]})
-            elif status == "confirmed" and failure_class in ("schema_contract_change","data_quality_source_anomaly"):
+            elif status == "confirmed" and failure_class in ("schema_contract_change","data_quality_source_anomaly","framework_app_code_defect"):
                 status = "uncertain"
 
         if getattr(deps.evidence_client, "platform_tools", False):

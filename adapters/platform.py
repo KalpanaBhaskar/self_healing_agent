@@ -6,6 +6,7 @@ import httpx
 import psycopg
 from psycopg.rows import dict_row
 
+from adapters.runtime_source import application_frame
 from adapters.git_tools import TOOLS, git_evidence
 from adapters.evidence import _record, _empty
 
@@ -26,6 +27,7 @@ class PlatformClient:
     def __init__(self, source, run):
         self.source = source
         self.run = run
+        self.frames = {}
         self.allowed = {run["run_id"]}
 
     async def call_tool(self, name, args):
@@ -50,8 +52,8 @@ class PlatformClient:
                     return _empty("Missing deployment history")
                 row = result[0]
                 try:
-                    kind, payload = git_evidence(name, args, row, self.source)
-                except (KeyError, TypeError, OSError, ValueError, IndexError, RecursionError):
+                    kind, payload = git_evidence(name, args, row, self.source, frame=self.frames.get(rid))
+                except (KeyError, TypeError, OSError, ValueError, IndexError, RecursionError, SyntaxError):
                     return _empty("Missing verified deployment, snapshot or permitted Git target")
                 add(kind, "git/"+rid+"/"+name, payload, row["started_at"])
             elif name == "get_pipeline_runs":
@@ -72,11 +74,12 @@ class PlatformClient:
                     resp.raise_for_status()
                     logs = [l for l in resp.json() if l.get("flow_run_id")==rid]
                 if logs:
+                    self.frames[rid] = application_frame(logs)
                     text = "\n".join(l["message"][:500] for l in logs if l.get("level",0)>=40
                         or any(s in l["message"] for s in ("Attempt ", "duration_ms=", "schema version", "rejected", "Finished in state")))[:4000]
                     add("prefect_logs", "prefect/flow_runs/"+rid,
                         dict(task=args["task"],status=self.run["status"] if rid==self.run["run_id"] else "success",
-                             log_text=text,log_ids=[l["id"] for l in logs]),logs[-1]["timestamp"])
+                             log_text=text,application_frame=self.frames[rid],log_ids=[l["id"] for l in logs]),logs[-1]["timestamp"])
             elif name == "get_raw_response":
                 for p in rows(db, """SELECT w.*,r.http_status FROM observability.weather_evidence w
                     JOIN observability.run_evidence r USING(request_id,run_id)

@@ -81,3 +81,18 @@ For an end-to-end exercise, run `.\tests\platform\run-lab.ps1 -Case schema` and 
 The graph selects tools according to available evidence. Identical SHAs skip the diff. An empty scoped comparison is not evidence of a code regression. Changed source inspection is a first excerpt, not causal attribution. No automatic fixes.
 
 The host exports clean runner revisions plus up to 12 recent checkout commits at demo startup. The reviewer mounts output/git-snapshots read-only without mounting Git credentials or the checkout. Files come from committed local objects, including unpushed revisions. Only selected data_platform Python, Dockerfile, YAML, TOML and database/migrations SQL files are included. File and size limits apply. Protect the ignored local snapshots as source code. The Groq diagnosis prompt excludes raw Git excerpts and patch text. The reviewer treats missing snapshots as missing evidence. To refresh a known available revision use `python -B -m adapters.git_snapshot FULL_40_CHARACTER_SHA` from the host. No deployment is inferred from HEAD.
+
+## Level 2 / Task 1D - correlate runtime errors with deployed code
+
+A Prefect error can contain a long traceback. The live reader extracts a unique innermost application frame before shortening the log. The graph calls get_runtime_location against the deployed snapshot. It verifies the path, line and function using Python syntax trees. The reviewer never executes repository source.
+
+For SQL embedded in a literal execute call, a statement-relative error line can be mapped to a source line when the text and identifier agree. The call site and SQL line can differ. A matching location identifies where a failure surfaced. Database schema history remains the evidence of a rename.
+
+For a Python KeyError, the first supported pattern is a single-line literal dictionary lookup on a function argument. A changed lookup needs a matching exception, verified healthy and deployed revisions, a scoped file change and both HTTP bodies agreeing on the old and missing keys. Ambiguous frames, missing snapshots, dynamic SQL and complex expressions may lack a verified link. Commit attribution is separate.
+
+To inspect a fresh result, run the isolated schema case and open Weather Lab, then Overview and Trace graph. The Code location card appears when cited. Evidence also contains the source excerpt. Older saved reports are preserved.
+
+~~~powershell
+.\tests\platform\run-lab.ps1 -Case schema
+docker run --rm --network none --entrypoint python -v "${PWD}/tests/test_runtime_source.py:/app/tests/test_runtime_source.py:ro" self-healing-agent -m pytest -q tests/test_runtime_source.py
+~~~

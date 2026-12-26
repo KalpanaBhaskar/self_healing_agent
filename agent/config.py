@@ -57,6 +57,7 @@ ALLOWED_READ_ONLY_TOOLS: frozenset[str] = frozenset(
         "get_last_healthy_version",
         "get_changed_files",
         "find_symbol",
+        "get_runtime_location",
         "get_file_content",
         "get_config_snapshot",
         "get_config_changes",

@@ -25,6 +25,12 @@ function overview(r,p){
  if(sql)facts.push([`PostgreSQL ${sql.sqlstate}`,sql.message])
  if(quality?.errors?.length)facts.push(["Validation rejected the input",quality.errors.map(e=>e.field+" · "+e.rule).join(", ")])
  if(!api && by("prefect_logs"))facts.push(["Prefect task log",by("prefect_logs").log_text.split("\n").filter(l=>l.includes("Attempt ")).join(" · ")||"Inspect the recorded task logs in Evidence."])
+ const loc=by("code_location")
+ if(loc) {
+   facts.push(["Deployed source",loc.path+":"+loc.line+" / "+loc.function+"()"+(loc.sql_source_line?" / SQL at line "+loc.sql_source_line:"")])
+   facts.push(["Source comparison",loc.deployed_sha.slice(0,10)+" / "+loc.comparison+
+     (loc.requested_path?" / "+loc.previous_path.join(".")+" → "+loc.requested_path.join("."):"")])
+ }
  facts.push(["Impact",p.impact])
  return facts.map(([h,d],i)=>fact(i+1,h,d)).join("")+details("Confidence and limitations",{basis:"Evidence coverage, not a probability",severity:p.severity_justification,missing:p.missing_evidence,score:p.rca.confidence_breakdown})
 }

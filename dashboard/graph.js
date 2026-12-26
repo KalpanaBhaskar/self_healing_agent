@@ -23,6 +23,7 @@ function graphSummary(source, records) {
     const dropped = original && copy ? Object.keys(original).filter(key=>!Object.hasOwn(copy,key)) : []
     return 'HTTP '+data.http_status+(dropped.length?' / Only in original: '+dropped.join(', '):'')
   }
+  if (source === "code_location") return data.path+":"+(data.sql_source_line || data.line)+" · "+data.function+"() · "+data.comparison
   if (data.deployed_sha) return [data.base_sha,data.deployed_sha].filter(Boolean).map(x=>x.slice(0,9)).join(' → ')
   return [data.task,data.status || data.outcome || data.summary].filter(Boolean).join(' · ') ||
     records.length+' record'+(records.length===1?'':'s')

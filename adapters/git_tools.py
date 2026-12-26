@@ -3,12 +3,13 @@ import ast
 import difflib
 import json
 
+from adapters.runtime_source import locate
 from adapters.git_repository import checked_sha
 from adapters.git_snapshot import DIRECTORY, in_scope
 
 TOOLS = frozenset({"get_deployed_version", "get_last_healthy_version", "get_recent_commits",
                    "get_changed_files", "get_commit_diff", "get_file_content",
-                   "find_symbol", "get_config_changes"})
+                   "find_symbol", "get_config_changes", "get_runtime_location"})
 
 
 def snapshot(sha, repository):
@@ -23,7 +24,7 @@ def snapshot(sha, repository):
     return obj
 
 
-def git_evidence(tool, args, row, environment):
+def git_evidence(tool, args, row, environment, *, frame=None):
     head, base = row["deployed_sha"], row["base_sha"]
     if (not head or row["environment"] != environment or row["git_state"] != "clean"
             or head != row["build_head"] or not row["deployment_id"]):
@@ -42,6 +43,17 @@ def git_evidence(tool, args, row, environment):
             raise ValueError("No verified healthy baseline")
         return "git_baseline", dict(info, baseline_run_id=row["baseline_run_id"])
     deployed = snapshot(head, row["repository"])
+    if tool == "get_runtime_location":
+        if not frame or not in_scope(frame["path"]):
+            raise ValueError("Missing application frame")
+        text = deployed["files"][frame["path"]]
+        previous = None
+        if base:
+            try:
+                previous = snapshot(base, row["repository"])["files"].get(frame["path"])
+            except (ValueError, OSError):
+                pass
+        return "code_location", dict(info, **locate(frame, text, previous))
     if tool == "get_recent_commits":
         return "git_history", dict(info, commits=deployed["history"][:5])
     if tool in ("get_file_content", "find_symbol"):
