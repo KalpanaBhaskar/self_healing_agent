@@ -31,7 +31,9 @@ function graphSummary(source, records) {
     records.length+' record'+(records.length===1?'':'s')
 }
 
-function renderGraph(run, report, events) {
+function renderGraph(run, report, events, technical=false) {
+  graphSizer?.disconnect()
+  const story=traceStory(run,report)
   const panel = $('panel')
   const chain = report.rca?.causal_chain || []
   const evidence = report.evidence || []
@@ -56,22 +58,25 @@ function renderGraph(run, report, events) {
     return '<button class="gn '+kind+'" data-inspect="'+idx+'" aria-expanded="false"><b>'+
       esc(label)+'</b><span>'+esc(body)+'</span>'+(extra?'<small>'+esc(extra)+'</small>':'')+'</button>'
   }
-  const signal = node('signal', title(report.signal?.signal || run.status),
-    report.symptom || report.signal?.task || run.task, run.partition_key+' · '+time(run.started_at), [report.signal || run])
+  const signal = node('signal', technical?title(report.signal?.signal || run.status):run.status==="failed"?"Run failed":run.status==="success"?"Run completed":"Alert received",
+    technical?report.symptom || report.signal?.task || run.task:story.signal, run.partition_key+' · '+time(run.started_at), [report.signal || run])
   const middle = [...groups].map(([name,items])=>{
     const calls = sourceCalls(items)
-    return node('proof',name,graphSummary(items[0].source,items),
-      calls.length ? calls.map(t=>'#'+t.seq).join(', ')+' · '+graphLabel(calls[0].data.tool_name) : '',
+    const plain=plainProof(items[0].source,items[0].payload||{},story)
+    const label=technical?name:(items[0].run_id===run.run_id?"":"Earlier run · ")+plain.label
+    return node('proof',label,(!technical&&plain.body)||graphSummary(items[0].source,items),
+      !technical?'View evidence':calls.length ? calls.map(t=>'#'+t.seq).join(', ')+' · '+graphLabel(calls[0].data.tool_name) : '',
       [...items,...calls])
   }).join('')
   const conclusion = node(verified?'confirmed':'uncertain',verified?'Root cause confirmed':
-    report.is_false_alarm?'False alarm':'Assessment',report.root_cause || 'No conclusion recorded',
-    missing.length?missing.length+' unresolved references':verified?'Verification passed':title(report.status),
-    [...chain,report.rca?.verification].filter(Boolean))
+    report.is_false_alarm?'False alarm':'Assessment',(technical?report.root_cause:story.cause) || 'No conclusion recorded',
+    missing.length?missing.length+' evidence links unavailable':verified?'Supported by the linked evidence':title(report.status),
+    [report.root_cause,...chain,report.rca?.verification].filter(Boolean))
   const git = report.git_attribution
+  const words=git&&!technical?plainGit(git,story):null
   const attribution = git ? node(git.status==='confirmed'?'confirmed':'other',
-    'Git attribution · '+title(git.status),git.reason,
-    git.responsible_sha?'Introduced by '+git.responsible_sha.slice(0,10):'No commit assigned',
+    words?words[0]:'Git attribution · '+title(git.status),words?words[1]:git.reason,
+    words?words[2]:git.responsible_sha?'Introduced by '+git.responsible_sha.slice(0,10):'No commit assigned',
     [git,...git.evidence_ids.map(id=>lookup.get(id)).filter(Boolean)]) : ''
   const others = tools.filter(t=>!t.data.evidence_ids?.some(id=>ids.has(id)))
   const rejected = (report.hypotheses || []).filter(h=>h.status==='rejected')
@@ -79,24 +84,35 @@ function renderGraph(run, report, events) {
   const extra = others.length ? node('other','Additional checks',
     [...new Set(others.map(t=>graphLabel(t.data.tool_name.replace(/^(get_|list_)/,''))))].join(' · '),
     others.length+' calls outside the cited chain',others) : ''
-  const alternatives = rejected.map(h=>node('other','Ruled out',h.claim || h.statement,h.reasoning,[h])).join('')
+  const alternatives = rejected.map(h=>{
+    const records=(h.contradicting_evidence||[]).map(id=>lookup.get(id)).filter(Boolean)
+    const success=records.some(e=>e.run_id===run.run_id&&e.source==="raw_api_response"&&e.payload.http_status===200)
+    if(!technical&&success&&h.id==="upstream")
+      return node("other","Why the request was ruled out","The service returned data successfully (HTTP 200).","View the original explanation",[h,...records])
+    return node("other","Ruled out",h.claim||h.statement,h.reasoning,[h,...records])
+  }).join("")
   const stages = []
   for (const e of events) {
     if (!stages.length || stages.at(-1).name!==e.stage) stages.push({name:e.stage,items:[]})
     stages.at(-1).items.push(e)
   }
-  const journey = stages.map(s=>node('step',graphLabel(s.name),s.items.length>1?
+  const stagesText={select_playbook:"Choose relevant checks",plan_investigation:"Plan the investigation",
+    generate_hypotheses:"List possible causes",triage:"Check the alert",classify:"Identify the failure type",collect_evidence:"Collect evidence",
+    test_hypotheses:"Test possible causes",reconstruct_timeline:"Put events in order",diagnose:"Explain the cause",
+    verify:"Check the conclusion",finalize:"Prepare the report",investigate:"Investigate",plan:"Plan checks"}
+  const journey = stages.map(s=>node('step',(!technical&&stagesText[s.name])||graphLabel(s.name),s.items.length>1?
     '#'+s.items[0].seq+'–'+s.items.at(-1).seq:'#'+s.items[0].seq,'',s.items)).join('')
-  panel.innerHTML = '<div class="graph"><div class="graphHead"><b>Investigation path</b><small>'+
+  panel.innerHTML = '<div class="graph"><div class="graphHead"><b>Investigation path</b><button id="traceMode">'+(technical?'Show plain English':'Show technical details')+'</button><small>'+
     events.length+' events · '+tools.length+' tool calls · '+rounds+' follow-up'+(rounds===1?'':'s')+
     '</small></div><div class="map"><svg aria-hidden="true"></svg>'+
-    '<div class="lane"><strong>01 &nbsp; Signal</strong>'+signal+'</div>'+
-    '<div class="lane"><strong>02 &nbsp; Cited evidence</strong>'+(middle || '<p class="emptyGraph">No linked evidence available</p>')+'</div>'+
-    '<div class="lane"><strong>03 &nbsp; Finding</strong>'+conclusion+'</div></div>'+
+    '<div class="lane"><strong>01 &nbsp; What happened?</strong>'+signal+'</div>'+
+    '<div class="lane"><strong>02 &nbsp; What did we check?</strong>'+(middle || '<p class="emptyGraph">No linked evidence available</p>')+'</div>'+
+    '<div class="lane"><strong>03 &nbsp; What did we learn?</strong>'+conclusion+'</div></div>'+
     '<div class="extras">'+attribution+alternatives+extra+'</div>'+
-    (journey?'<div class="graphHead"><b>Execution order</b><small>Select any step to see its recorded events</small></div><div class="journey">'+journey+'</div>':'')+
+    (journey?'<div class="graphHead"><b>How the investigation unfolded</b><small>Select any step to see its recorded events</small></div><div class="journey">'+journey+'</div>':'')+
     '<section class="inspector" hidden></section></div>'
 
+  $("traceMode").onclick=()=>renderGraph(run,report,events,!technical)
   const map = panel.querySelector('.map')
   const svg = map.querySelector('svg')
   function draw() {

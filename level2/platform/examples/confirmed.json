@@ -1,0 +1,130 @@
+{
+  "ctx": {
+    "incident_id": "sample-confirmed",
+    "run_id": "sample-confirmed",
+    "signal": {
+      "run_id": "sample-confirmed",
+      "signal": "task_failure",
+      "task": "transform",
+      "timestamp": "2026-01-01T00:00:00Z"
+    },
+    "report": {
+      "incident_id": "sample-confirmed",
+      "run_id": "sample-confirmed",
+      "signal": {
+        "run_id": "sample-confirmed",
+        "signal": "task_failure",
+        "task": "transform",
+        "timestamp": "2026-01-01T00:00:00Z"
+      },
+      "status": "confirmed",
+      "root_cause": "Both records show that the input still has amount. The deployed lookup requested total.",
+      "confidence": 0.9,
+      "severity": "low",
+      "evidence": [
+        {
+          "evidence_id": "e1",
+          "run_id": "sample-confirmed",
+          "source": "prefect_logs",
+          "payload": {
+            "status": "failed",
+            "log_text": "Missing field total"
+          }
+        },
+        {
+          "evidence_id": "e2",
+          "run_id": "sample-confirmed",
+          "source": "raw_api_response",
+          "payload": {
+            "http_status": 200,
+            "body": {
+              "amount": 42
+            }
+          }
+        },
+        {
+          "evidence_id": "e3",
+          "run_id": "sample-confirmed",
+          "source": "code_location",
+          "payload": {
+            "path": "transform.py",
+            "line": 7,
+            "previous_path": [
+              "amount"
+            ],
+            "requested_path": [
+              "total"
+            ]
+          }
+        }
+      ],
+      "read_only_enforced": true,
+      "applied": false,
+      "missing_evidence": [],
+      "rca": {
+        "causal_chain": [
+          {
+            "description": "Both records show that the input still has amount. The deployed lookup requested total.",
+            "evidence_ids": [
+              "e1",
+              "e2",
+              "e3"
+            ]
+          }
+        ]
+      },
+      "environment": "example"
+    },
+    "version": 1,
+    "review_question": null
+  },
+  "impact": {
+    "timeline": [
+      "2026-01-01T00:00:00Z Transform checked"
+    ],
+    "upstream": [
+      "orders"
+    ],
+    "downstream": [],
+    "affected": [
+      {
+        "component": "transform",
+        "status": "observed",
+        "evidence_ids": [
+          "e1"
+        ]
+      }
+    ],
+    "missing": [],
+    "evidence_ids": [
+      "e1",
+      "e2",
+      "e3"
+    ]
+  },
+  "advice": {
+    "action": "propose change",
+    "target": "transform.py:7",
+    "proposal": "Read amount instead of total.",
+    "rationale": "Both records show that the input still has amount. The deployed lookup requested total.",
+    "risks": [
+      "Verify the field units before changing the mapping."
+    ],
+    "impact": [
+      "Order totals may be delayed."
+    ],
+    "validation": [
+      "Compare the output with the source order."
+    ],
+    "rollback": "Restore the prior mapping if totals differ.",
+    "evidence_ids": [
+      "e1",
+      "e2",
+      "e3"
+    ],
+    "applied": false
+  },
+  "version": 1,
+  "approval_status": "pending_review",
+  "applied": false
+}

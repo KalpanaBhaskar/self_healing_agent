@@ -4,6 +4,12 @@ Five weather pipelines run on a five-minute schedule. When a recorded load fails
 
 [Platform operations](data_platform/README.md) · [Groq console](https://console.groq.com/keys)
 
+## Level 2 team handoff
+
+Run `python -B -m level2.platform` from the repository root for three offline contract checks. See the [team interface and example packages](level2/platform/README.md) for individual assignments and testing instructions. On a completed report, **Download team JSON** exports the input for the next investigation stage. Treat live exports as private data.
+
+The trace graph opens in plain English. Select **Show technical details** to see the original diagnostic wording, or select any card for the underlying records. The summaries use the existing evidence locally and make no extra model calls.
+
 ## What changed since Level 1
 
 Level 1 runs five scheduled weather pipelines, preserves raw data in PostgreSQL and uses Prefect and Groq to investigate failed loads. Its Weather Lab can reproduce a renamed database column and a missing input field. Level 2 adds a second question to each investigation — **did a deployed code change cause the failure?**

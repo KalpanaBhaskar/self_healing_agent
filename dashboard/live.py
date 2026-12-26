@@ -21,6 +21,7 @@ from dashboard.report_loader import load_incident_bundle
 from main import write_html_report
 from monitoring.grouping import correlate
 from monitoring.lifecycle import History
+from level2.platform import context
 from monitoring.health import warnings_for_schedule
 from monitoring.detector import AlertWriter, detect, DetectorConfig
 from monitoring.freshness import assess
@@ -207,21 +208,29 @@ class Handler(BaseHTTPRequestHandler):
         if path=="/api/status":
             data=json.dumps(state,default=str).encode()
             mime="application/json"
-        elif path in ("/","/app.js","/graph.js","/style.css"):
+        elif path in ("/","/app.js","/graph.js","/explanations.js","/style.css"):
             file=WEB/("index.html" if path=="/" else path[1:])
             data=file.read_bytes()
             mime=mimetypes.guess_type(file)[0]
-        elif path.startswith("/api/run/") and path.split("/")[-1] in state["reports"]:
+        elif path.startswith(("/api/run/","/api/context/")) and path.split("/")[-1] in state["reports"]:
             rid=path.split("/")[-1]
             report=json.loads((ROOT/(rid+"_approval_package.json")).read_text())
             if rid in state.get("groups", {}):
                 report["incident_group"] = state["groups"][rid]
-            trace=[json.loads(l) for l in (ROOT/(rid+"_trace.jsonl")).read_text().splitlines() if l.strip()]
-            data=json.dumps(dict(report=report,trace=trace)).encode()
+            if path.startswith("/api/context/"):
+                try:
+                    data=json.dumps(context(report),indent=2).encode()
+                except (TypeError, ValueError):
+                    return self.send_error(422,"Report failed the team contract checks")
+            else:
+                trace=[json.loads(l) for l in (ROOT/(rid+"_trace.jsonl")).read_text().splitlines() if l.strip()]
+                data=json.dumps(dict(report=report,trace=trace)).encode()
             mime="application/json"
         else:
             return self.send_error(404)
         self.send_response(200)
+        if path.startswith("/api/context/"):
+            self.send_header("Content-Disposition", 'attachment; filename="incident-context.json"')
         self.send_header("Content-Type",mime+"; charset=utf-8")
         self.send_header("Content-Length",str(len(data)))
         self.send_header("Cache-Control","no-store")

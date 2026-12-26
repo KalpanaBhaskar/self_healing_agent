@@ -105,7 +105,8 @@ function overview(r,p){
  if(attribution){
    const note=[attribution.responsible_sha?"Introduced by "+attribution.responsible_sha.slice(0,10):"",
      current?"Deployed "+current.slice(0,10):"",base?"Previous healthy "+base.slice(0,10):""].filter(Boolean).join(" · ")
-   explain("Git attribution · "+title(attribution.status),attribution.reason,
+   const gitText=plainGit(attribution,traceStory(r,p))
+   explain(gitText[0],gitText[1],
      [],note,attribution.evidence_ids)
  }else if(current){
    let comparison='There is no verified earlier revision to compare with this run.'
@@ -170,9 +171,9 @@ function render(){
  const titles={schema_contract_change:"Database schema mismatch",data_quality_source_anomaly:"Missing field at validation",api_rate_limit_dependency:"Upstream request failure"}
  const stats=[["Evidence score",Math.round(100*p.confidence)+"%"],["Evidence",p.evidence.length],["Tool calls",p.usage.tool_calls],["Investigation",Number(p.usage.duration_seconds).toFixed(2)+" s"]]
  $("detail").innerHTML=header+`<h2>${esc(alertName(r)||(r.value_alerts?"Value anomaly":r.volume_alert?"Volume "+r.volume.status:r.stale?"Stale data":titles[p.failure_class]||title(p.failure_class)))}</h2>`+meta+
- `<section class="finding"><div class="kicker">${p.status==="confirmed"?"Root cause":"Assessment"} · ${esc(p.severity)} severity</div><p>${esc(p.root_cause)}</p></section><div class="stats">${stats.map(([k,v])=>`<div><small>${k}</small><b>${esc(v)}</b></div>`).join("")}</div>
+ `<section class="finding"><div class="kicker">${p.status==="confirmed"?"Root cause":"Assessment"} · ${esc(p.severity)} severity</div><p>${esc(traceStory(r,p).cause)}</p></section><div class="stats">${stats.map(([k,v])=>`<div><small>${k}</small><b>${esc(v)}</b></div>`).join("")}</div>
  <div class="tabs">${["Overview","Trace graph","Evidence","Hypotheses","Trace"].map(t=>`<button class="${tab===t?"on":""}" data-tab="${t}">${t}</button>`).join("")}</div><div id="panel"></div>
- <div class="links"><a href="http://127.0.0.1:4200" target="_blank" rel="noopener">Open Prefect ↗</a><button id="download">Download report ↓</button></div>`
+ <div class="links"><a href="http://127.0.0.1:4200" target="_blank" rel="noopener">Open Prefect ↗</a><a download href="/api/context/${encodeURIComponent(selected)}">Download team JSON ↓</a><button id="download">Download report ↓</button></div>`
  if(tab==="Trace graph") renderGraph(r,p,trace)
  else $("panel").innerHTML=tab==="Overview"?overview(r,p):tab==="Trace"?trace.map(t=>details(`${time(t.timestamp)}   ·   ${title(t.stage)} / ${title(t.event_type)}`,t.data)).join(""):tab==="Evidence"?p.evidence.map(e=>details(`${e.run_id===selected?"Incident":"Baseline"}   ·   ${title(e.source)}   ·   ${time(e.observed_at)}`,e)).join(""):p.hypotheses.map(h=>details(`${title(h.status)}   ·   ${h.claim}`,h)).join("")||"No hypotheses available."
  $("download").onclick=()=>{let a=document.createElement("a");a.href=URL.createObjectURL(new Blob([JSON.stringify(r.group?{...p,incident_group:r.group}:p,null,2)],{type:"application/json"}));a.download=selected+".json";a.click();setTimeout(()=>URL.revokeObjectURL(a.href),500)}

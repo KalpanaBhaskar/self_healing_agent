@@ -70,3 +70,7 @@ body.present #cities,body.present footer,body.present .top,body.present .crumb{d
 #historyRows>details{padding:10px 0;border-top:1px solid var(--rule);font-size:14px}
 #historyRows p{font-size:13px;margin:8px 0}
 #historyRows button{background:#135c53;color:white;border-radius:6px;padding:8px}
+
+#traceMode{padding:8px 13px;border-radius:8px;background:#e1f4ef;color:#105442;border:1px solid #b3ddd2;font-weight:600}
+#traceMode:hover{background:#c9eee3}
+.graph .lane strong{letter-spacing:.035em}

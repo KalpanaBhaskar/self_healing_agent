@@ -1,0 +1,100 @@
+{
+  "ctx": {
+    "incident_id": "sample-false_alarm",
+    "run_id": "sample-false_alarm",
+    "signal": {
+      "run_id": "sample-false_alarm",
+      "signal": "task_failure",
+      "task": "transform",
+      "timestamp": "2026-01-01T00:00:00Z"
+    },
+    "report": {
+      "incident_id": "sample-false_alarm",
+      "run_id": "sample-false_alarm",
+      "signal": {
+        "run_id": "sample-false_alarm",
+        "signal": "task_failure",
+        "task": "transform",
+        "timestamp": "2026-01-01T00:00:00Z"
+      },
+      "status": "false_alarm",
+      "root_cause": "The retry completed successfully and the expected record was loaded.",
+      "confidence": 0.9,
+      "severity": "low",
+      "evidence": [
+        {
+          "evidence_id": "e1",
+          "run_id": "sample-false_alarm",
+          "source": "prefect_logs",
+          "payload": {
+            "status": "success",
+            "log_text": "Retry completed"
+          }
+        },
+        {
+          "evidence_id": "e2",
+          "run_id": "sample-false_alarm",
+          "source": "raw_api_response",
+          "payload": {
+            "http_status": 200,
+            "body": {
+              "amount": 42
+            }
+          }
+        }
+      ],
+      "read_only_enforced": true,
+      "applied": false,
+      "missing_evidence": [],
+      "rca": {
+        "causal_chain": [
+          {
+            "description": "The retry completed successfully and the expected record was loaded.",
+            "evidence_ids": [
+              "e1",
+              "e2"
+            ]
+          }
+        ]
+      },
+      "environment": "example"
+    },
+    "version": 1,
+    "review_question": null
+  },
+  "impact": {
+    "timeline": [
+      "2026-01-01T00:00:00Z Transform checked"
+    ],
+    "upstream": [
+      "orders"
+    ],
+    "downstream": [],
+    "affected": [],
+    "missing": [],
+    "evidence_ids": [
+      "e1",
+      "e2"
+    ]
+  },
+  "advice": {
+    "action": "no change",
+    "target": null,
+    "proposal": null,
+    "rationale": "The retry completed successfully and the expected record was loaded.",
+    "risks": [],
+    "impact": [],
+    "validation": [
+      "Compare the output with the source order."
+    ],
+    "rollback": "No change proposed.",
+    "evidence_ids": [
+      "e1",
+      "e2"
+    ],
+    "applied": false
+  },
+  "version": 1,
+  "approval_status": "not_required_false_alarm",
+  "applied": false
+}

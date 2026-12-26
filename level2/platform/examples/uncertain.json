@@ -1,0 +1,114 @@
+{
+  "ctx": {
+    "incident_id": "sample-uncertain",
+    "run_id": "sample-uncertain",
+    "signal": {
+      "run_id": "sample-uncertain",
+      "signal": "task_failure",
+      "task": "transform",
+      "timestamp": "2026-01-01T00:00:00Z"
+    },
+    "report": {
+      "incident_id": "sample-uncertain",
+      "run_id": "sample-uncertain",
+      "signal": {
+        "run_id": "sample-uncertain",
+        "signal": "task_failure",
+        "task": "transform",
+        "timestamp": "2026-01-01T00:00:00Z"
+      },
+      "status": "uncertain",
+      "root_cause": "The input is missing amount. The agreed field name has not been established.",
+      "confidence": 0.4,
+      "severity": "low",
+      "evidence": [
+        {
+          "evidence_id": "e1",
+          "run_id": "sample-uncertain",
+          "source": "prefect_logs",
+          "payload": {
+            "status": "failed",
+            "log_text": "Missing field amount"
+          }
+        },
+        {
+          "evidence_id": "e2",
+          "run_id": "sample-uncertain",
+          "source": "raw_api_response",
+          "payload": {
+            "http_status": 200,
+            "body": {
+              "total": 42
+            }
+          }
+        }
+      ],
+      "read_only_enforced": true,
+      "applied": false,
+      "missing_evidence": [
+        "Current input contract"
+      ],
+      "rca": {
+        "causal_chain": [
+          {
+            "description": "The input is missing amount. The agreed field name has not been established.",
+            "evidence_ids": [
+              "e1",
+              "e2"
+            ]
+          }
+        ]
+      },
+      "environment": "example"
+    },
+    "version": 1,
+    "review_question": null
+  },
+  "impact": {
+    "timeline": [
+      "2026-01-01T00:00:00Z Transform checked"
+    ],
+    "upstream": [
+      "orders"
+    ],
+    "downstream": [],
+    "affected": [
+      {
+        "component": "transform",
+        "status": "observed",
+        "evidence_ids": [
+          "e1"
+        ]
+      }
+    ],
+    "missing": [
+      "Current input contract"
+    ],
+    "evidence_ids": [
+      "e1",
+      "e2"
+    ]
+  },
+  "advice": {
+    "action": "request evidence",
+    "target": null,
+    "proposal": null,
+    "rationale": "The input is missing amount. The agreed field name has not been established.",
+    "risks": [],
+    "impact": [
+      "Order totals may be delayed."
+    ],
+    "validation": [
+      "Compare the output with the source order."
+    ],
+    "rollback": "No change proposed.",
+    "evidence_ids": [
+      "e1",
+      "e2"
+    ],
+    "applied": false
+  },
+  "version": 1,
+  "approval_status": "pending_review",
+  "applied": false
+}
