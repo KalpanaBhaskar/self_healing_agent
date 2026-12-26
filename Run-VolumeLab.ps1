@@ -1,4 +1,4 @@
-param([ValidateSet("normal","drop","spike")][string]$Case="drop")
+param([ValidateSet("normal","drop","spike","duplicate")][string]$Case="drop")
 $ErrorActionPreference="Stop"
 $mutex=[Threading.Mutex]::new($false,"ShaashtraWeatherLab")
 $held=$false
@@ -21,7 +21,10 @@ try {
         $status=Invoke-RestMethod http://127.0.0.1:8501/api/status
         $run=$status.runs | Where-Object run_id -eq $id
         if ($run.volume) {
-            if ($run.volume.status -ne $Case) {throw "Unexpected result $($run.volume.status)"}
+            if ($Case -eq 'duplicate') {
+                if (!$run.duplicates -or $run.volume.status -ne 'normal') {throw 'Duplicate not detected'}
+                Write-Host $run.issues.duplicate_delivery
+            } elseif ($run.volume.status -ne $Case) {throw "Unexpected result $($run.volume.status)"}
             Write-Host "PASS $Case - $($run.volume.actual) accepted, expected $($run.volume.expected)"
             return
         }

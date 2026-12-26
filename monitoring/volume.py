@@ -1,6 +1,7 @@
 """Measure accepted records at batch close, independent of database upserts."""
 import json
 from collections import Counter
+from monitoring.silent import duplicates
 from datetime import timedelta
 
 
@@ -14,6 +15,9 @@ def measure(members, partitions):
     expected, actual = len(partitions), sum(counts.values())
     status = "drop" if actual < expected else "spike" if actual > expected else "normal"
     anchor = next((r for r in reversed(accepted) if not r.get("stale")), accepted[-1])
+    repeated = duplicates(accepted)
+    if repeated:
+        anchor["duplicates"] = repeated
     anchor["volume"] = dict(status=status, expected=expected, actual=actual,
         missing=sorted(set(partitions)-{p for p,n in counts.items() if n}),
         counts=dict(counts), run_ids=[r["run_id"] for r in members])

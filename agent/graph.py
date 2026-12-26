@@ -510,7 +510,7 @@ def build_investigation_graph(deps: GraphDependencies):
                     log_text = str(payload.get("log_text") or "")
                     feats = extract_error_features(log_text)
                     explicit_false = bool(payload.get("false_alarm")) or "transient retry recovered" in log_text.lower()
-                    if sig.signal not in ("stale_data", "volume_anomaly", "value_anomaly") and status_str == "success" and not feats["has_error"] and not payload.get("conflict_flag"):
+                    if sig.signal not in ("stale_data", "volume_anomaly", "value_anomaly", "slow_run", "duplicate_delivery", "silent_failure") and status_str == "success" and not feats["has_error"] and not payload.get("conflict_flag"):
                         is_false_alarm = True
                         false_alarm_reason = (
                             f"Alert '{sig.signal}' fired for run '{sig.run_id}', but task log "
@@ -1265,6 +1265,26 @@ def build_investigation_graph(deps: GraphDependencies):
                     causal_chain_objs = [dict(step=1, component=first_comp, role="root_cause",
                         description=immediate_failure, evidence_ids=[raw["evidence_id"]])]
             missing_strings.append("Compare the source reading and units with an independent observation.")
+            state["classification_reasoning"] = root_cause
+        if sig.get("signal") in ("duplicate_delivery", "slow_run", "silent_failure") and getattr(deps.evidence_client, "platform_tools", False):
+            raw = next((e for e in evidence if e["run_id"] == sig["run_id"]
+                        and e["source"] == "raw_api_response" and e["payload"].get("checks")), None)
+            issues = raw["payload"]["checks"].get("issues", {}) if raw else {}
+            first_comp = "ingestion"
+            if sig["signal"] == "slow_run":
+                failure_class, domain = "data_pipeline_failure", "pipeline"
+            else:
+                failure_class, domain = "data_quality_source_anomaly", "data_quality"
+            status, finding, rejected_hyps = "uncertain", None, []
+            symptom = "The load completed but triggered monitoring checks."
+            immediate_failure = " ".join(issues.values()) or "The measurements are unavailable."
+            root_cause = immediate_failure + " The underlying cause is unverified."
+            impact = ("Only the isolated lab is affected." if application == "lab" else
+                      "Consumers may receive late or unreliable data. Downstream effects are unverified.")
+            causal_chain_objs = [dict(step=i, component=first_comp, role="root_cause",
+                description=message, evidence_ids=[raw["evidence_id"]])
+                for i, message in enumerate(issues.values(), 1)]
+            missing_strings.append("Compare delivery logs, source records and task timings before assigning cause.")
             state["classification_reasoning"] = root_cause
         from agent.attribution import attribute
         attribution = attribute(evidence, sig["run_id"], finding, status == "confirmed", is_false_alarm)

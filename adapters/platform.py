@@ -86,7 +86,9 @@ class PlatformClient:
                     WHERE w.run_id=%s ORDER BY w.received_at DESC LIMIT 1""", rid):
                     if p["response"] is not None:
                         add("raw_api_response","request/"+p["request_id"],
-                            dict(value_alerts=self.run.get("value_alerts") if rid == self.run["run_id"] else None,
+                            dict(checks={k:self.run[k] for k in ("issues","timing","duplicates") if k in self.run}
+                                   if rid == self.run["run_id"] else None,
+                                   value_alerts=self.run.get("value_alerts") if rid == self.run["run_id"] else None,
                                    volume=self.run.get("volume") if rid == self.run["run_id"] else None,
                                    freshness={k:self.run[k] for k in ("observed_at","source_age_seconds","freshness_limit_seconds")}
                                    if rid == self.run["run_id"] and self.run.get("stale") else None,

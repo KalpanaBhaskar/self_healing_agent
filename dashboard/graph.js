@@ -18,6 +18,7 @@ function graphSummary(source, records) {
   if (data.sqlstate) return data.sqlstate+' · '+data.message
   if (data.errors?.length && Array.isArray(data.errors))
     return data.errors.map(x=>[x.field,x.rule].filter(Boolean).join(' · ')).join(', ')
+  if (data.checks?.issues) return Object.values(data.checks.issues).join(" ")
   if (data.value_alerts?.length) return data.value_alerts.map(valueText).join(' ')
   if (data.http_status) {
     const original = data.body?.current, copy = data.validation_copy?.current

@@ -5,6 +5,7 @@ import json
 import os
 import sys
 import threading
+import time
 
 import requests
 from data_platform import flow
@@ -17,18 +18,20 @@ response = requests.get(flow.URL, params=dict(flow.PARAMS, latitude=lat, longitu
 response.raise_for_status()
 body = response.json()
 case = sys.argv[1] if len(sys.argv) > 1 else "stale"
-if case == "value":
+if case in ("value", "combined"):
     body["current"]["temperature_2m"] = 3500.0
     # Separate this synthetic observation from the regular reading.
     body["current"]["time"] = datetime.now(timezone.utc).isoformat()
-elif case == "stale":
+if case in ("stale", "combined"):
     body["current"]["time"] = (datetime.now(timezone.utc) - timedelta(minutes=25)).strftime("%Y-%m-%dT%H:%M:%S")
-else:
+elif case not in ("value", "slow"):
     raise ValueError("Unsupported lab case")
 
 
 class Replay(BaseHTTPRequestHandler):
     def do_GET(self):
+        if case in ("slow", "combined"):
+            time.sleep(7)
         self.send_response(200)
         self.send_header("Content-Type", "application/json")
         self.end_headers()
