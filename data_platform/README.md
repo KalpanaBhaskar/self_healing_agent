@@ -170,3 +170,40 @@ In Prefect, filter flow runs by Weather Lab. Compare the task logs with observab
 Schema tracking starts at installation in each database. It records the initial processed.weather_readings columns and constraints and later changed snapshots on CREATE TABLE or ALTER TABLE. It does not reconstruct earlier changes or track arbitrary tables. Version IDs are local to each database. Compare the column names at the same position and check the version recorded for the failed run.
 
 Keep the controller, lab setup SQL and admin credentials away from the investigator. The lab runner only receives database writer access. The test operator restores the environment. No diagnosis or remediation is performed by these scripts.
+
+## Level 2 / Task 1B - deployment history
+
+From PowerShell at the repository root with Docker Desktop running and a GitHub origin:
+
+~~~powershell
+.\data_platform\start.ps1 -Browse -Lab
+.\tests\platform\run-lab.ps1 -Case healthy
+.\Check-Deployments.ps1
+~~~
+
+The start script rebuilds both runners. Each build registers a fresh deployment UUID and Docker image ID in its own database. The image carries its UUID and Git metadata. Registration time records when the image became available. A run's start time is evidence of actual use. Restarting the same image retains its ID. A Git push, pull or checkout does not deploy anything.
+
+For an existing deployment run only the last command. Add -EnvironmentName live or -EnvironmentName lab to check one service. Wait a five-minute interval after startup for all five cities. The checker compares the active scheduled container or the lab image with the latest recorded runs for that image. A match proves identity, not pipeline health. Use Check-Demo.ps1 for health.
+
+In pgAdmin connect to platform on postgres (live) or labdb (lab) and use Query Tool:
+
+~~~sql
+SELECT started_at, environment, repository, partition_key, status, run_id,
+       deployment_id, registered_at, image_id, deployed_sha, baseline_run_id, base_sha, comparison
+FROM observability.deployment_history
+ORDER BY started_at DESC LIMIT 15;
+~~~
+
+| Comparison | Meaning |
+|---|---|
+| untracked | Older run or missing registration. Never infer a deployment from the latest Git commit. |
+| unverified_build | Registered image with uncertain source. Its build_head is context only. |
+| no_verified_baseline | No verified previous successful load for the same repository, environment, dataset and partition. |
+| same_revision | The previous successful load and this run used the same Git revision. |
+| revision_changed | Different revisions warrant inspection. This alone is not evidence that a change caused a failure. |
+
+A missing or mismatched image registration leaves deployment_id and deployed_sha empty. Previous runs are never backfilled. Rollback-only regression check after a clean lab build:
+
+~~~powershell
+Get-Content -Raw tests/platform/check_deployments.py | docker compose -f data_platform/compose.yaml --profile lab run --rm -T --no-deps labrunner python -
+~~~
