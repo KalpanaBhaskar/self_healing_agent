@@ -38,7 +38,7 @@ SELECT coalesce(json_agg(t),'[]'::json) FROM (
 "@
         $raw = docker compose exec -T $db psql -X -U evidence_reader -d platform -Atq -v ON_ERROR_STOP=1 -c $sql
         if ($LASTEXITCODE) { throw "Cannot read $stage deployment history" }
-        $runs = @($raw | ConvertFrom-Json)
+        $runs = @(($raw -join [Environment]::NewLine) | ConvertFrom-Json)
         if (!$runs.Count) { throw "No matching $stage runs. Wait for the schedule or run the healthy lab case." }
         Write-Host "$stage | Deployment $id | Image $image"
         $runs | Format-Table city,status,@{n='Deployed';e={Format-Revision $_.deployed_sha}},
