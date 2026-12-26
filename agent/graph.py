@@ -510,7 +510,7 @@ def build_investigation_graph(deps: GraphDependencies):
                     log_text = str(payload.get("log_text") or "")
                     feats = extract_error_features(log_text)
                     explicit_false = bool(payload.get("false_alarm")) or "transient retry recovered" in log_text.lower()
-                    if status_str == "success" and not feats["has_error"] and not payload.get("conflict_flag"):
+                    if sig.signal != "stale_data" and status_str == "success" and not feats["has_error"] and not payload.get("conflict_flag"):
                         is_false_alarm = True
                         false_alarm_reason = (
                             f"Alert '{sig.signal}' fired for run '{sig.run_id}', but task log "
@@ -1206,6 +1206,27 @@ def build_investigation_graph(deps: GraphDependencies):
             if failure_class == "api_rate_limit_dependency" and not is_false_alarm:
                 status = "uncertain"
                 root_cause = "The upstream request failed. The provider-side cause has not been established."
+        if sig.get("signal") == "stale_data" and getattr(deps.evidence_client, "platform_tools", False):
+            raw = next((e for e in evidence if e["run_id"] == sig["run_id"]
+                        and e["source"] == "raw_api_response" and e["payload"].get("freshness")), None)
+            if raw:
+                info = raw["payload"]["freshness"]
+                age = info["source_age_seconds"] / 60
+                limit = info["freshness_limit_seconds"] / 60
+                failure_class, domain, first_comp = "data_quality_source_anomaly", "data_quality", "source"
+                symptom = "The load completed with an outdated observation."
+                immediate_failure = f"The reading was {age:.2f} minutes old at receipt, above the {limit:g}-minute limit."
+                root_cause = immediate_failure + " The cause of the source delay is unknown."
+                status = "uncertain"
+                impact = "Consumers may see outdated data. Downstream impact has not been measured."
+                if application == "lab":
+                    impact = "The lab received an old reading. Scheduled ingestion uses a separate database."
+                causal_chain_objs = [dict(step=1, component=first_comp, role="root_cause",
+                    description=immediate_failure, evidence_ids=[raw["evidence_id"]])]
+                state["classification_reasoning"] = root_cause
+                missing_strings.append("Source publication history is needed to explain the delay.")
+                rejected_hyps = []
+                finding = None
         from agent.attribution import attribute
         attribution = attribute(evidence, sig["run_id"], finding, status == "confirmed", is_false_alarm)
         deps.trace.log_event("verify","git_attribution",attribution)

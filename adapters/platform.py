@@ -86,7 +86,9 @@ class PlatformClient:
                     WHERE w.run_id=%s ORDER BY w.received_at DESC LIMIT 1""", rid):
                     if p["response"] is not None:
                         add("raw_api_response","request/"+p["request_id"],
-                            dict(http_status=p["http_status"],body=p["response"],validation_copy=p["validation_copy"]),p["received_at"])
+                            dict(freshness={k:self.run[k] for k in ("observed_at","source_age_seconds","freshness_limit_seconds")}
+                                   if rid == self.run["run_id"] and self.run.get("stale") else None,
+                                   http_status=p["http_status"],body=p["response"],validation_copy=p["validation_copy"]),p["received_at"])
             elif name == "get_schema_history":
                 for h in rows(db,"""SELECT version_id,recorded_at,relation_name,columns_json
                     FROM observability.schema_history WHERE recorded_at<=%s ORDER BY version_id DESC LIMIT 2""", self.run["finished_at"]):

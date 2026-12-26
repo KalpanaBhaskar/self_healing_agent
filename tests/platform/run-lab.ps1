@@ -1,4 +1,4 @@
-param([ValidateSet('healthy','schema','quality','all','restore')][string]$Case='healthy')
+param([ValidateSet('healthy','schema','quality','stale','all','restore')][string]$Case='healthy')
 $ErrorActionPreference = 'Stop'
 $PSNativeCommandUseErrorActionPreference = $false
 function Invoke-LabSql([string]$Query) {
@@ -30,20 +30,25 @@ try {
             } elseif ($scenario -eq 'quality') {
                 Invoke-LabSql "CREATE TRIGGER stage_lab_input AFTER INSERT ON raw.source_payloads FOR EACH ROW WHEN (NEW.content_type LIKE 'application/json%') EXECUTE FUNCTION raw.prepare_copy()"
             }
-            docker compose --profile lab run --rm --no-deps labrunner
+            if ($scenario -eq 'stale') {
+                docker compose --profile lab run --rm --no-deps -T -v "${PSScriptRoot}/stale_source.py:/app/stale_source.py:ro" labrunner python -m stale_source
+            } else {
+                docker compose --profile lab run --rm --no-deps labrunner
+            }
             $exit = $LASTEXITCODE
         } finally { Restore-LabState }
         $run = Invoke-LabSql 'SELECT run_id FROM observability.runs ORDER BY started_at DESC LIMIT 1'
         if (!$run -or $previous -eq $run) { throw 'No new lab run. Check Prefect and Docker.' }
         $expected = switch ($scenario) {
+            'stale' { "status='success' AND task='load' AND EXISTS (SELECT 1 FROM observability.weather_evidence w WHERE w.run_id='$run' AND w.received_at - ((w.response->'current'->>'time')::timestamp AT TIME ZONE 'UTC') BETWEEN interval '25 minutes' AND interval '30 minutes')" }
             'healthy' { "status='success' AND task='load'" }
             'schema' { "status='failed' AND sqlstate='42703'" }
             'quality' { "status='failed' AND test_copy AND errors->0->>'rule'='missing' AND errors->0->>'field'='current.relative_humidity_2m'" }
         }
         $ok = Invoke-LabSql "SELECT count(*) FROM observability.lab_results WHERE run_id='$run' AND $expected"
-        if ($ok -ne '1' -or (($exit -eq 0) -ne ($scenario -eq 'healthy'))) { throw "Unexpected result for $scenario ($run)" }
+        if ($ok -ne '1' -or (($exit -eq 0) -ne ($scenario -in 'healthy','stale'))) { throw "Unexpected result for $scenario ($run)" }
         $after = Invoke-LabSql 'SELECT md5(coalesce(jsonb_agg(to_jsonb(w) ORDER BY source_time)::text,chr(45))) FROM processed.weather_readings w'
-        if ($scenario -ne 'healthy' -and $before -ne $after) { throw 'Failed run changed processed readings' }
+        if ($scenario -notin 'healthy','stale' -and $before -ne $after) { throw 'Failed run changed processed readings' }
         Write-Output "PASS $scenario http://127.0.0.1:4200/runs/flow-run/$run"
     }
 } finally {

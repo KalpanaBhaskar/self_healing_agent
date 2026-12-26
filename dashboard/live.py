@@ -20,7 +20,13 @@ from dashboard.compat import compatible
 from dashboard.report_loader import load_incident_bundle
 from main import write_html_report
 from monitoring.health import warnings_for_schedule
-from monitoring.detector import AlertWriter, detect
+from monitoring.detector import AlertWriter, detect, DetectorConfig
+from monitoring.freshness import assess
+
+SLA = int(os.getenv("FRESHNESS_SLA_MINUTES", "20"))
+if SLA <= 0:
+    raise ValueError("FRESHNESS_SLA_MINUTES must be positive")
+CONFIG = DetectorConfig(source_stale_seconds=SLA * 60)
 
 ROOT = Path("output/integrated")
 ROOT.mkdir(parents=True, exist_ok=True)
@@ -31,12 +37,16 @@ writer = AlertWriter(ROOT/"alerts", ROOT/"ledger.sqlite3")
 
 def snapshot(source):
     with connect(source) as db:
-        return rows(db, """SELECT DISTINCT ON (run_id) run_id,partition_key,started_at,
+        runs = rows(db, """SELECT DISTINCT ON (recent.run_id) recent.run_id,partition_key,started_at,
            finished_at,status,task,http_status,duration_ms,deployed_sha,
-           (SELECT max(m.source_age_seconds)::int FROM observability.metrics m
-            WHERE m.run_id=recent.run_id) AS source_age_seconds
+           w.received_at,w.response->'current'->>'time' AS observed_at
            FROM (SELECT * FROM observability.run_evidence WHERE dataset_id='weather'
-           ORDER BY started_at DESC LIMIT 180) recent ORDER BY run_id,attempt DESC""")
+           ORDER BY started_at DESC LIMIT 180) recent
+           LEFT JOIN observability.weather_evidence w USING(request_id,run_id)
+           ORDER BY recent.run_id,attempt DESC""")
+        for row in runs:
+            assess(row, CONFIG.source_stale_seconds)
+        return runs
 
 
 async def investigate(source, row, candidate):
@@ -53,7 +63,9 @@ async def investigate(source, row, candidate):
     trace = ROOT/(rid+"_trace.jsonl")
     if trace.exists():
         trace.replace(trace.with_suffix(".previous"))
-    cfg = AgentConfig(save_report_json=False, memory_db_path=ROOT/"memory.sqlite3",
+    if row.get("stale"):
+        alert = dict(alert, freshness_lag_minutes=row["source_age_seconds"]/60)
+    cfg = AgentConfig(freshness_sla_minutes=SLA, save_report_json=False, memory_db_path=ROOT/"memory.sqlite3",
                       checkpoint_db_path=ROOT/"checkpoints.sqlite3")
     result = await run_incident_agent(dict(alert,incident_id=rid),trace,config=cfg,
                                       evidence_client=PlatformClient(source,row))
@@ -104,8 +116,8 @@ async def poll():
                     rid = row["run_id"]
                     row.update(environment=source,prefect=prefect.get(rid))
                     runs.append(row)
-                    if time.monotonic()>=retry.get(rid,0) and row["status"]=="failed" and row["finished_at"] and not (ROOT/(rid+"_approval_package.json")).exists():
-                        for candidate in detect([], [row], []):
+                    if time.monotonic()>=retry.get(rid,0) and (row["status"]=="failed" or row.get("stale")) and row["finished_at"] and not (ROOT/(rid+"_approval_package.json")).exists():
+                        for candidate in detect([], [row], [], config=CONFIG):
                             pending.append((source,row,candidate))
             except Exception:
                 logging.exception("Snapshot failed")

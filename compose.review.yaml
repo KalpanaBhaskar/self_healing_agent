@@ -4,6 +4,7 @@ services:
     build: .
     entrypoint: ["python", "-m", "dashboard.live"]
     environment:
+      FRESHNESS_SLA_MINUTES: ${FRESHNESS_SLA_MINUTES:-20}
       LIVE_READER: ${PLATFORM_READER:?Start the platform first}
       LAB_READER: ${LAB_READER:?Start the lab first}
       PREFECT_API_URL: http://prefect:4200/api

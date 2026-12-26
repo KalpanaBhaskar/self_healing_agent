@@ -18,6 +18,6 @@ def warnings_for_schedule(runs, now=None):
             warnings.append(f"{city}: schedule stale")
         elif row["status"] == "running" and start and (now - start).total_seconds() > 600:
             warnings.append(f"{city}: running over 10 min")
-        if float(row.get("source_age_seconds") or 0) > 1800:
+        if "stale" not in row and float(row.get("source_age_seconds") or 0) > 1800:
             warnings.append(f"{city}: observation over 30 min old at ingestion")
     return warnings

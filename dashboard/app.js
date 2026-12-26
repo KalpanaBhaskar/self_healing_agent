@@ -6,9 +6,12 @@ const date=t=>new Date(t).toLocaleDateString("en-GB",{day:"numeric",month:"short
 const title=s=>String(s||"").replaceAll("_"," ").replace(/^./,x=>x.toUpperCase())
 const tag=(t,c="")=>`<span class="tag ${c}">${esc(t)}</span>`
 const env=r=>r.environment==="lab"?"Weather Lab":"Scheduled"
-const state=r=>r.status==="success"?tag("Completed"):r.status==="failed"?tag("Failed","red"):tag("Running","gold")
+const state=r=>r.stale?tag("Stale data","gold"):r.status==="success"?tag("Completed"):r.status==="failed"?tag("Failed","red"):tag("Running","gold")
 const details=(label,data)=>`<details><summary>${esc(label)}</summary><pre>${esc(JSON.stringify(data,null,2))}</pre></details>`
 const fact=(i,name,desc)=>`<div class="fact"><i>${i}</i><div><b>${esc(name)}</b><p>${esc(desc)}</p></div></div>`
+function freshnessText(r){
+ return "The pipeline completed, but the observation was "+(r.source_age_seconds/60).toFixed(2)+" minutes old when received. The limit is "+r.freshness_limit_seconds/60+" minutes."
+}
 function overview(r,p){
  const records=p.evidence.filter(e=>e.run_id===r.run_id)
  const by=name=>records.find(e=>e.source===name)?.payload
@@ -21,6 +24,8 @@ function overview(r,p){
    facts.push('<div class="fact"><i>'+ (facts.length+1)+'</i><div><b>'+esc(label)+'</b><p>'+esc(body)+'</p>'+
      (note?'<small>'+esc(note)+'</small>':'')+inspect+'</div></div>')
  }
+ if(r.stale)explain("Completed with stale data",freshnessText(r),["raw_api_response"],
+   "Observed "+new Date(r.observed_at).toISOString()+" · Received "+new Date(r.received_at).toISOString())
  const status=api?.http_status??r.http_status
  const city=r.partition_key||'this partition'
  if(status!=null){
@@ -115,10 +120,11 @@ function render(){
  const p=report
  const header=`<div class="flex"><span class="kicker">${env(r)} &nbsp; / &nbsp; ${esc(r.partition_key)}</span><div class="grow"></div>${state(r)}${p?tag(p.status==="confirmed"?"Cause confirmed":title(p.status),p.status==="confirmed"?"":"gold"):""}</div>`
  const meta=`<div class="muted">${date(r.started_at)} · ${time(r.started_at)} local &nbsp; / &nbsp; Run ${esc(selected.slice(0,8))} &nbsp; / &nbsp; ${esc(title(r.task))}${p?" / Report: "+esc(p.usage.model_provider)+" / "+esc(p.usage.model_name)+" / "+esc(p.usage.total_tokens)+" tokens":""}</div>`
+ if(!p && r.stale){$("detail").innerHTML=header+"<h2>Stale data</h2>"+meta+fact(1,"Freshness check",freshnessText(r))+fact(2,"Review","Waiting for the investigation report.")+details("Run record",r);return}
  if(!p){$("detail").innerHTML=header+`<h2>${r.status==="failed"?"Investigating failure…":r.status==="running"?"In progress":"Run completed"}</h2>`+meta+`<div class="finding"><p>${r.status==="failed"?"Collecting evidence and comparing alternative explanations.":r.status==="running"?"Waiting for task results.":"The pipeline completed without a recorded failure."}</p></div>`+fact(1,"HTTP response",r.http_status||"Pending")+fact(2,"Request duration",r.duration_ms?`${r.duration_ms} ms`:"Pending")+fact(3,"Prefect state",r.prefect||"Outside recent run window")+details("Run record",r);return}
  const titles={schema_contract_change:"Database schema mismatch",data_quality_source_anomaly:"Missing field at validation",api_rate_limit_dependency:"Upstream request failure"}
  const stats=[["Evidence score",Math.round(100*p.confidence)+"%"],["Evidence",p.evidence.length],["Tool calls",p.usage.tool_calls],["Investigation",Number(p.usage.duration_seconds).toFixed(2)+" s"]]
- $("detail").innerHTML=header+`<h2>${esc(titles[p.failure_class]||title(p.failure_class))}</h2>`+meta+
+ $("detail").innerHTML=header+`<h2>${esc(r.stale?"Stale data":titles[p.failure_class]||title(p.failure_class))}</h2>`+meta+
  `<section class="finding"><div class="kicker">${p.status==="confirmed"?"Root cause":"Assessment"} · ${esc(p.severity)} severity</div><p>${esc(p.root_cause)}</p></section><div class="stats">${stats.map(([k,v])=>`<div><small>${k}</small><b>${esc(v)}</b></div>`).join("")}</div>
  <div class="tabs">${["Overview","Trace graph","Evidence","Hypotheses","Trace"].map(t=>`<button class="${tab===t?"on":""}" data-tab="${t}">${t}</button>`).join("")}</div><div id="panel"></div>
  <div class="links"><a href="http://127.0.0.1:4200" target="_blank" rel="noopener">Open Prefect ↗</a><button id="download">Download report ↓</button></div>`
@@ -153,11 +159,11 @@ async function refresh(){
  $("cities").innerHTML=cities.map(c=>{
  const events=live.filter(r=>r.partition_key===c).slice(0,14).reverse(),r=events.at(-1)
  const aged=Date.now()-Date.parse(r.started_at)>900000
- if(!aged&&r.status==="success")ok++
- return `<div class="city"><div class="flex"><b>${esc(c)}</b><span class="dot ${aged?"running":r.status}"></span></div><div class="bars">${'<i class="none"></i>'.repeat(14-events.length)}${events.map(e=>`<i title="${time(e.started_at)} ${e.status}" class="${e.status}"></i>`).join("")}</div><small>${aged?"Stale":title(r.status)} · ${time(r.started_at)}</small></div>`}).join("")
+ if(!aged&&!r.stale&&r.status==="success")ok++
+ return `<div class="city"><div class="flex"><b>${esc(c)}</b><span class="dot ${aged||r.stale?"running":r.status}"></span></div><div class="bars">${'<i class="none"></i>'.repeat(14-events.length)}${events.map(e=>`<i title="${time(e.started_at)} ${e.status}" class="${e.status}"></i>`).join("")}</div><small>${aged?"Schedule late":r.stale?"Stale data":title(r.status)} · ${time(r.started_at)}</small></div>`}).join("")
  $("health").textContent=model.errors.length?model.errors.join(" · "):stale?"Monitor delayed":`${ok} / ${cities.length} cities healthy`
  const runs=model.runs.filter(r=>r.environment===filter)
- const fail=runs.find(r=>r.status==="failed")
+ const fail=runs.find(r=>r.stale||r.status==="failed")
  const target=filter==="live" && !selected ? runs[0] : fail||runs[0]
  if(!runs.some(r=>r.run_id===selected)||(follow&&fail&&newest!==fail.run_id)){
  newest=fail?.run_id;if(tab!=="Trace graph")tab="Overview";await choose(target?.run_id)
