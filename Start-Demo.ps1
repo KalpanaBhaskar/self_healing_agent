@@ -16,6 +16,14 @@ try {
         & ./data_platform/start.ps1 -Browse -Lab
         $env:GROQ_API_KEY = $key
     }
+    foreach ($name in 'HISTORY_ADMIN','HISTORY_WRITER') {
+        if (!(Select-String -Quiet -LiteralPath data_platform/.env -Pattern "^$name=")) {
+            $bytes = New-Object byte[] 32
+            $rng = [Security.Cryptography.RandomNumberGenerator]::Create()
+            try { $rng.GetBytes($bytes) } finally { $rng.Dispose() }
+            Add-Content -LiteralPath data_platform/.env -Value ($name+'='+[Convert]::ToBase64String($bytes)) -Encoding ascii
+        }
+    }
     python -B -m adapters.git_snapshot
     if ($LASTEXITCODE) { throw 'Git evidence export failed' }
     docker compose --env-file data_platform/.env -f compose.review.yaml up -d --force-recreate --build --wait

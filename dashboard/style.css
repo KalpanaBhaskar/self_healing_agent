@@ -63,3 +63,10 @@ body.present #cities,body.present footer,body.present .top,body.present .crumb{d
 .labTools code{background:#eff6f6;padding:10px;border-radius:6px;user-select:all;overflow-wrap:anywhere}
 .labTools select,.labTools button{border:1px solid #9ecac1;border-radius:7px;padding:9px;background:white;color:#124740}
 .labTools button{background:#135c53;color:white}
+
+#history{background:white;border:1px solid var(--rule);padding:14px 18px;border-radius:12px;margin-bottom:16px;overflow-wrap:anywhere}
+#history summary{cursor:pointer;color:#135c53;font-weight:600}
+#historyRows{max-height:390px;overflow:auto}
+#historyRows>details{padding:10px 0;border-top:1px solid var(--rule);font-size:14px}
+#historyRows p{font-size:13px;margin:8px 0}
+#historyRows button{background:#135c53;color:white;border-radius:6px;padding:8px}

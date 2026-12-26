@@ -188,7 +188,38 @@ $("copyLab").onclick=async()=>{
  try{await navigator.clipboard.writeText($("labCommand").textContent);$("copyLab").textContent="Copied"}
  catch{$("copyLab").textContent="Select command to copy"}
 }
+function historyList(){
+ const items=(model.incidents||[]).filter(i=>i.environment===filter)
+ const open=items.filter(i=>i.status==="open"||i.status==="partial").length
+ $("historyTitle").textContent= (filter==="lab"?"Weather Lab":"Scheduled")+" · Incident history · "+open+" awaiting recovery · "+items.length+" total"
+ if(!$("history").open)return
+ const expanded=new Set([...$("historyRows").querySelectorAll("details[data-id][open]")].map(d=>d.dataset.id))
+ const refs=new Set([...$("historyRows").querySelectorAll("details[data-id] details[open]")].map(d=>d.parentElement.dataset.id))
+ const when=s=>new Date(s*1000).toLocaleString()
+ const duration=i=>{
+   if(i.status==="false alarm")return "—"
+   const seconds=Math.max(0,Math.floor((i.end||Date.now()/1000)-i.opened))
+   return (seconds>=3600?Math.floor(seconds/3600)+"h ":"")+Math.floor(seconds%3600/60)+"m "+seconds%60+"s"
+ }
+ $("historyRows").innerHTML=items.map(i=>{
+   const done=i.cities.filter(c=>i.recovered[c])
+   const link=model.runs.some(r=>r.run_id===i.id)?'<button data-open-run="'+esc(i.id)+'">Inspect run</button>':""
+   const prev=i.previous_id?' · Recurrence '+i.occurrence+' · Previous '+esc(i.previous_id.slice(0,8)):''
+   return '<details data-id="'+esc(i.id)+'" '+(expanded.has(i.id)?'open':'')+'><summary>'+
+    tag(title(i.status),i.status==="open"?"red":i.status==="partial"?"gold":"")+
+    ' '+esc(i.id.slice(0,8))+' · '+esc(title(i.kind))+' · '+esc(i.cities.join(", "))+' · '+duration(i)+prev+'</summary>'+
+    '<p>First alert '+when(i.opened)+(i.end?' · Recovered '+when(i.end):'')+' · '+esc(title(i.severity))+' severity · Review '+esc(title(i.review))+'</p>'+
+    (i.status==="false alarm"?"<p>Recovery not required.</p>":'<p>'+done.length+' of '+i.cities.length+' cities recovered. '+i.cities.map(c=>esc(c)+' — '+(i.recovered[c]?when(i.recovered[c].at)+' ('+esc(i.recovered[c].run_id.slice(0,8))+')':'awaiting a clean run')).join(' · ')+'</p>')+
+    '<p>'+esc(i.impact||"Impact pending review")+'</p>'+link+details("Recorded run and evidence references",i)+'</details>'
+ }).join("")||"<p>No incidents recorded.</p>"
+ for(const d of $("historyRows").querySelectorAll("details[data-id] details"))d.open=refs.has(d.parentElement.dataset.id)
+}
+$("history").ontoggle=()=>{if(model)historyList()}
+$("historyRows").onclick=e=>{if(e.target.dataset.openRun){
+ follow=false;tab="Overview";choose(e.target.dataset.openRun);$("detail").scrollIntoView({block:"start"})
+}}
 function list(){
+ historyList()
  $("labGuide").hidden=filter!=="lab"
  if(!$("labCase").options.length && model.lab_cases){
    for(const code of Object.keys(model.lab_cases))$("labCase").add(new Option(title(code),code))

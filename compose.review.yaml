@@ -1,9 +1,28 @@
 services:
+  history:
+    image: postgres:16-alpine@sha256:e7642ac3e515e24afb33f63eb6a21f3326e4c0ae6110129f5ef206ee48502c93
+    environment:
+      POSTGRES_DB: history
+      POSTGRES_PASSWORD: ${HISTORY_ADMIN:?Run Start-Demo.ps1}
+      HISTORY_WRITER: ${HISTORY_WRITER:?Run Start-Demo.ps1}
+    volumes:
+      - history_data:/var/lib/postgresql/data
+      - ./monitoring/history.sql:/docker-entrypoint-initdb.d/history.sql:ro
+    networks: [tracking]
+    healthcheck:
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "postgres", "-d", "history"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
   review:
+    depends_on:
+      history:
+        condition: service_healthy
     image: self-healing-agent
     build: .
     entrypoint: ["python", "-m", "dashboard.live"]
     environment:
+      HISTORY_WRITER: ${HISTORY_WRITER:?Run Start-Demo.ps1}
       GROUP_WINDOW_SECONDS: ${GROUP_WINDOW_SECONDS:-600}
       LOAD_LIMIT_SECONDS: ${LOAD_LIMIT_SECONDS:-6}
       FRESHNESS_SLA_MINUTES: ${FRESHNESS_SLA_MINUTES:-20}
@@ -20,13 +39,17 @@ services:
     volumes:
       - ./output/integrated:/app/output/integrated
       - ./output/git-snapshots:/app/output/git-snapshots:ro
-    networks: [platform]
+    networks: [platform, tracking]
     healthcheck:
       test: ["CMD","python","-c","import urllib.request; urllib.request.urlopen('http://localhost:8501/api/status',timeout=5)"]
       interval: 10s
       timeout: 6s
       retries: 8
+volumes:
+  history_data:
 networks:
+  tracking:
+    internal: true
   platform:
     external: true
     name: shaashtra-platform_default

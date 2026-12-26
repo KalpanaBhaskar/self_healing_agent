@@ -20,6 +20,7 @@ from dashboard.compat import compatible
 from dashboard.report_loader import load_incident_bundle
 from main import write_html_report
 from monitoring.grouping import correlate
+from monitoring.lifecycle import History
 from monitoring.health import warnings_for_schedule
 from monitoring.detector import AlertWriter, detect, DetectorConfig
 from monitoring.freshness import assess
@@ -48,6 +49,7 @@ if not marker.exists():
 VOLUME_START = datetime.fromtimestamp(marker.stat().st_mtime, timezone.utc)
 WEB = Path(__file__).parent
 state = {"lab_cases":json.loads((WEB/"lab_cases.json").read_text()), "runs": [], "reports": [], "errors": ["Starting monitor"], "checked": None}
+history = History(ROOT)
 writer = AlertWriter(ROOT/"alerts", ROOT/"ledger.sqlite3")
 
 
@@ -182,7 +184,13 @@ async def poll():
         errors.extend(warnings_for_schedule(runs))
         errors.extend(list(failures.values())[-3:])
         visible = {r["run_id"] for r in runs} | set(groups)
-        state.update(provider=ModelConfig().provider, model=ModelConfig().model_name, runs=runs,groups=groups,reports=[p.name.split("_")[0] for p in reports if p.name.split("_")[0] in visible],
+        try:
+            incidents = history.sync(runs, existing)
+        except Exception:
+            logging.exception("Incident history unavailable")
+            errors.append("Incident history unavailable")
+            incidents = history.items
+        state.update(incidents=incidents,provider=ModelConfig().provider, model=ModelConfig().model_name, runs=runs,groups=groups,reports=[p.name.split("_")[0] for p in reports if p.name.split("_")[0] in visible],
                      errors=errors,checked=datetime.now(timezone.utc))
         if pending and not jobs:
             args = max(pending, key=lambda a:a[1]["started_at"])
