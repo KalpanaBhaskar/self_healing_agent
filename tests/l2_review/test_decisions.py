@@ -16,7 +16,11 @@ from level2.review.decisions import (
     StaleVersionError,
     render_review_page_html,
 )
-from tests.l2_review.test_package import _make_confirmed, _make_uncertain
+from tests.l2_review.test_package import (
+    _make_confirmed,
+    _make_false_alarm,
+    _make_uncertain,
+)
 
 
 class TestReviewDecisions(unittest.TestCase):
@@ -212,3 +216,36 @@ class TestReviewDecisions(unittest.TestCase):
         self.assertNotIn("<script>alert(", after)
         self.assertIn(html.escape(malicious, quote=True), after)
         self.assertIn("NOT APPLIED", after)
+
+    def test_false_alarm_hides_controls_and_rejects_all_decisions(self) -> None:
+        raw = _make_false_alarm()
+        pkg = package(raw["ctx"], raw["impact"], raw["advice"])
+        self.assertEqual(pkg["approval_status"], "not_required_false_alarm")
+
+        page = render_review_page_html(pkg, self.log)
+        self.assertIn("No approval required — False alarm", page)
+        self.assertIn(
+            "No human approval, rejection, or follow-up request is required for this package.",
+            page,
+        )
+        self.assertNotIn('data-decision-form="true"', page)
+        self.assertNotIn("<form", page.lower())
+        self.assertNotIn("<button", page.lower())
+
+        for decision, question in (
+            ("approve", None),
+            ("reject", None),
+            ("request_more_investigation", "Should we check again?"),
+        ):
+            with self.subTest(decision=decision):
+                with self.assertRaises(DecisionValidationError) as ctx:
+                    self.log.record_decision(
+                        pkg,
+                        decision=decision,
+                        reviewer="alice@example.com",
+                        reason="Attempted decision on false alarm.",
+                        review_question=question,
+                    )
+                self.assertIn("No approval required — False alarm", str(ctx.exception))
+
+        self.assertEqual(self.log.list_decisions(), [])

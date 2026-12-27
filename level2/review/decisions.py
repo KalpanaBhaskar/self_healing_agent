@@ -67,6 +67,10 @@ def _require_non_empty(value: Any, field_name: str) -> str:
     return value.strip()
 
 
+def _is_false_alarm(package: dict[str, Any]) -> bool:
+    return package.get("approval_status") == "not_required_false_alarm"
+
+
 def _extract_identity(package: dict[str, Any]) -> tuple[str, str, int]:
     if not isinstance(package, dict):
         raise DecisionValidationError("Package must be a JSON object.")
@@ -127,6 +131,11 @@ class ReviewDecisionLog:
         Never mutates the approval package and never executes remediation.
         """
         incident_id, run_id, package_version = _extract_identity(package)
+
+        if _is_false_alarm(package):
+            raise DecisionValidationError(
+                "No approval required — False alarm. Decisions are not allowed for this package."
+            )
 
         if not isinstance(decision, str) or decision not in VALID_DECISIONS:
             raise DecisionValidationError(
@@ -317,6 +326,13 @@ def render_decision_panel_html(
             f"{question_html}"
             '<p class="muted">This package version has already been decided and cannot be decided again. '
             "No remediation or retry was executed.</p>"
+            "</div>"
+        )
+    elif _is_false_alarm(package):
+        panel_body = (
+            '<div class="finding" data-no-approval-required="true">'
+            '<p><span class="tag not-applied">No approval required — False alarm</span></p>'
+            '<p class="muted">No human approval, rejection, or follow-up request is required for this package.</p>'
             "</div>"
         )
     else:
