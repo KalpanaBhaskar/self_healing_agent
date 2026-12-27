@@ -1,0 +1,62 @@
+{
+  "ctx": {
+    "incident_id": "fx-rca-shape",
+    "run_id": "fx-rca-shape",
+    "version": 2,
+    "signal": {"run_id": "fx-rca-shape", "signal": "task_failure", "task": "transform", "timestamp": "2026-02-08T04:00:00Z"},
+    "review_question": "Which contract field is documented?",
+    "report": {
+      "incident_id": "fx-rca-shape",
+      "run_id": "fx-rca-shape",
+      "level": "level_1",
+      "status": "confirmed",
+      "approval_status": "pending_review",
+      "applied": false,
+      "read_only_enforced": true,
+      "severity": "medium",
+      "severity_justification": "Blocks the load stage for one dataset.",
+      "domain": "data_pipeline",
+      "failure_class": "schema_contract_change",
+      "first_affected_component": "transform",
+      "root_cause": "Deployed code requests 'total'; payload carries 'amount'.",
+      "causal_chain": ["Signal: transform task failed", "Root cause: field rename not reflected in consumer"],
+      "confidence": 0.82,
+      "evidence_ids": ["ev-1", "ev-2"],
+      "impact": "Load stage delayed for orders feed.",
+      "missing_evidence": [],
+      "trace_ref": "trace://fx-rca-shape",
+      "signal": {"run_id": "fx-rca-shape", "signal": "task_failure", "task": "transform", "timestamp": "2026-02-08T04:00:00Z"},
+      "symptom": "Transform task failed with KeyError",
+      "affected_consumers": ["load"],
+      "downstream_effects": ["aggregates"],
+      "contradictions": ["An earlier run the same day succeeded; the rename landed between runs."],
+      "security_flags": [],
+      "evidence": [
+        {"evidence_id": "ev-1", "source": "bundle:task.log", "run_id": "fx-rca-shape", "observed_at": "2026-02-08T04:00:06Z", "locator": "runs/fx-rca-shape/task.log#line:5", "payload": {"task": "transform", "line": "KeyError: 'total'"}},
+        {"evidence_id": "ev-2", "source": "bundle:raw.json", "run_id": "fx-rca-shape", "observed_at": "2026-02-08T04:00:05Z", "locator": "runs/fx-rca-shape/raw.json", "payload": {"amount": 42}}
+      ],
+      "timeline": [
+        {"timestamp": "2026-02-08T04:00:05Z", "component": "raw_store", "event_type": "response", "summary": "Raw payload received with field 'amount'"},
+        {"timestamp": "2026-02-08T04:00:06Z", "component": "transform", "event_type": "failure", "summary": "Transform raised KeyError"}
+      ],
+      "rca": {
+        "symptom": "Transform task failed with KeyError",
+        "immediate_failure": "KeyError: 'total'",
+        "root_cause": "Deployed code requests 'total'; payload carries 'amount'.",
+        "failure_class": "schema_contract_change",
+        "domain": "data_pipeline",
+        "first_affected_component": "transform",
+        "downstream_effects": ["load", "aggregates"],
+        "causal_chain": [
+          {"step": 1, "role": "immediate_failure", "component": "transform", "description": "Transform requested field 'total'.", "evidence_ids": ["ev-1"]},
+          {"step": 2, "role": "root_cause", "component": "raw_store", "description": "Payload field is 'amount', not 'total'.", "evidence_ids": ["ev-2"]}
+        ],
+        "missing_evidence": ["Producer schema history"],
+        "run_comparison": {"baseline_run_id": "fx-rca-shape-prev", "fields_added": ["total"], "fields_removed": ["amount"]}
+      },
+      "usage": {"model_provider": "simulated"},
+      "remediation_note": "Level 1 scope ends at diagnosis.",
+      "environment": "fixture"
+    }
+  }
+}

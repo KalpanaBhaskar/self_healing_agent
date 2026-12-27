@@ -1,0 +1,37 @@
+{
+  "ctx": {
+    "incident_id": "fx-contract-rename",
+    "run_id": "fx-contract-rename",
+    "version": 1,
+    "signal": {"run_id": "fx-contract-rename", "signal": "task_failure", "task": "transform", "timestamp": "2026-02-01T10:00:00Z"},
+    "review_question": null,
+    "report": {
+      "incident_id": "fx-contract-rename",
+      "run_id": "fx-contract-rename",
+      "signal": {"run_id": "fx-contract-rename", "signal": "task_failure", "task": "transform", "timestamp": "2026-02-01T10:00:00Z"},
+      "status": "confirmed",
+      "root_cause": "The producer renamed field 'amount' to 'total'; the consumer still reads 'amount'.",
+      "confidence": 0.85,
+      "severity": "medium",
+      "first_affected_component": "transform",
+      "evidence": [
+        {"evidence_id": "e1", "run_id": "fx-contract-rename", "source": "prefect_logs", "observed_at": "2026-02-01T10:00:05Z", "locator": "task.log#line:42", "payload": {"status": "failed", "log_text": "KeyError: 'amount'"}},
+        {"evidence_id": "e2", "run_id": "fx-contract-rename", "source": "raw_api_response", "observed_at": "2026-02-01T10:00:04Z", "locator": "raw.json", "payload": {"http_status": 200, "body": {"total": 42}}},
+        {"evidence_id": "e3", "run_id": "fx-contract-rename", "source": "code_location", "observed_at": "2026-02-01T09:59:00Z", "locator": "transform.py#L7", "payload": {"path": "transform.py", "line": 7, "previous_path": ["amount"], "requested_path": ["total"]}},
+        {"evidence_id": "e4", "run_id": "fx-contract-rename", "source": "schema_contract", "observed_at": "2026-02-01T09:58:00Z", "locator": "contract.json", "payload": {"dataset": "orders_feed", "fields": {"total": "number"}}}
+      ],
+      "dependencies": [
+        ["orders_api", "fetch"], ["fetch", "raw_store"], ["raw_store", "validate"],
+        ["validate", "transform"], ["transform", "load"], ["load", "billing_consumer"],
+        ["etl_backup", "archive_store"]
+      ],
+      "read_only_enforced": true,
+      "applied": false,
+      "missing_evidence": [],
+      "rca": {"causal_chain": [
+        {"description": "Producer payload now carries 'total' while the transform still reads 'amount'.", "component": "transform", "evidence_ids": ["e1", "e2", "e3"]}
+      ]},
+      "environment": "fixture"
+    }
+  }
+}

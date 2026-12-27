@@ -1,0 +1,31 @@
+{
+  "ctx": {
+    "incident_id": "fx-contract-type",
+    "run_id": "fx-contract-type",
+    "version": 1,
+    "signal": {"run_id": "fx-contract-type", "signal": "task_failure", "task": "validate", "timestamp": "2026-02-02T08:00:00Z"},
+ "review_question": null,
+    "report": {
+      "incident_id": "fx-contract-type",
+      "run_id": "fx-contract-type",
+      "signal": {"run_id": "fx-contract-type", "signal": "task_failure", "task": "validate", "timestamp": "2026-02-02T08:00:00Z"},
+      "status": "uncertain",
+      "root_cause": "Field 'quantity' arrives as a string; the contract expects a number. It is unclear whether the producer changed type or the validator is wrong.",
+      "confidence": 0.45,
+      "severity": "medium",
+      "first_affected_component": "validate",
+      "evidence": [
+        {"evidence_id": "e1", "run_id": "fx-contract-type", "source": "validation_results", "observed_at": "2026-02-02T08:00:06Z", "locator": "quality.json#/quantity", "payload": {"field": "quantity", "expected_type": "number", "actual_type": "string", "value": "12"}},
+        {"evidence_id": "e2", "run_id": "fx-contract-type", "source": "raw_api_response", "observed_at": "2026-02-02T08:00:05Z", "locator": "raw.json", "payload": {"http_status": 200, "body": {"quantity": "12"}}}
+      ],
+      "dependencies": [["inventory_api", "fetch"], ["fetch", "raw_store"], ["raw_store", "validate"], ["validate", "load"], ["load", "stock_dashboard"]],
+      "read_only_enforced": true,
+      "applied": false,
+      "missing_evidence": ["Producer schema history for 'quantity'"],
+      "rca": {"causal_chain": [
+        {"description": "Validator rejects 'quantity' because the payload type is string, not number.", "component": "validate", "evidence_ids": ["e1", "e2"]}
+      ]},
+      "environment": "fixture"
+    }
+  }
+}
