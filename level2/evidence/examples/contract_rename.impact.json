@@ -1,0 +1,157 @@
+{
+  "ctx_summary": {
+    "incident_id": "fx-contract-rename",
+    "run_id": "fx-contract-rename",
+    "status": "confirmed"
+  },
+  "impact": {
+    "timeline": [
+      "2026-02-01T09:58:00Z schema_contract:contract.json",
+      "2026-02-01T09:59:00Z code_location:transform.py#L7",
+      "2026-02-01T10:00:04Z raw_api_response:raw.json",
+      "2026-02-01T10:00:05Z prefect_logs:task.log#line:42",
+      "step 1: Producer payload now carries 'total' while the transform still reads 'amount'."
+    ],
+    "upstream": [
+      "fetch",
+      "orders_api",
+      "raw_store",
+      "upstream_api",
+      "validate"
+    ],
+    "downstream": [
+      "aggregates",
+      "billing_consumer",
+      "dashboard_consumers",
+      "load"
+    ],
+    "affected": [
+      {
+        "component": "transform",
+        "status": "observed",
+        "evidence_ids": [
+          "e1",
+          "e2",
+          "e3"
+        ]
+      }
+    ],
+    "missing": [
+      "Healthy baseline comparison"
+    ],
+    "evidence_ids": [
+      "e1",
+      "e2",
+      "e3"
+    ]
+  },
+  "diagnostics": {
+    "impact": {
+      "timeline": [
+        "2026-02-01T09:58:00Z schema_contract:contract.json",
+        "2026-02-01T09:59:00Z code_location:transform.py#L7",
+        "2026-02-01T10:00:04Z raw_api_response:raw.json",
+        "2026-02-01T10:00:05Z prefect_logs:task.log#line:42",
+        "step 1: Producer payload now carries 'total' while the transform still reads 'amount'."
+      ],
+      "upstream": [
+        "fetch",
+        "orders_api",
+        "raw_store",
+        "upstream_api",
+        "validate"
+      ],
+      "downstream": [
+        "aggregates",
+        "billing_consumer",
+        "dashboard_consumers",
+        "load"
+      ],
+      "affected": [
+        {
+          "component": "transform",
+          "status": "observed",
+          "evidence_ids": [
+            "e1",
+            "e2",
+            "e3"
+          ]
+        }
+      ],
+      "missing": [
+        "Healthy baseline comparison"
+      ],
+      "evidence_ids": [
+        "e1",
+        "e2",
+        "e3"
+      ]
+    },
+    "focus": "transform",
+    "graph": {
+      "nodes": [
+        "aggregates",
+        "archive_store",
+        "billing_consumer",
+        "dashboard_consumers",
+        "etl_backup",
+        "fetch",
+        "load",
+        "orders_api",
+        "raw_store",
+        "transform",
+        "upstream_api",
+        "validate"
+      ],
+      "edges": [
+        [
+          "aggregates",
+          "dashboard_consumers"
+        ],
+        [
+          "etl_backup",
+          "archive_store"
+        ],
+        [
+          "fetch",
+          "raw_store"
+        ],
+        [
+          "load",
+          "aggregates"
+        ],
+        [
+          "load",
+          "billing_consumer"
+        ],
+        [
+          "orders_api",
+          "fetch"
+        ],
+        [
+          "raw_store",
+          "validate"
+        ],
+        [
+          "transform",
+          "load"
+        ],
+        [
+          "upstream_api",
+          "fetch"
+        ],
+        [
+          "validate",
+          "transform"
+        ]
+      ]
+    },
+    "flags": {
+      "injection_attempts": [],
+      "secrets_redacted": 0
+    },
+    "missing": [
+      "Healthy baseline comparison"
+    ]
+  }
+}
