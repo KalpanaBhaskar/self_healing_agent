@@ -67,6 +67,40 @@ def _assert_common_package_contract(pkg: dict[str, Any]) -> None:
             assert eid in retrieved_ids, f"Fabricated/missing evidence_id cited: {eid}"
 
 
+def _check_level2(pkg, tmp_path):
+    """Pass each classified fixture through the actual handoff and review gate offline."""
+    from unittest.mock import patch
+    from dashboard.compat import compatible
+    from level2.advice import advise
+    from level2.advice.client import GroqCompletionResult
+    from level2.evidence import analyze
+    from level2.platform import assemble, context
+    from level2.review import package
+    from level2.review.decisions import ReviewDecisionLog
+    from level2.review.export import render_readable_export
+
+    ctx = context(compatible(pkg))
+    refs = pkg["evidence_ids"][:1]
+    assert refs
+    reply = dict(action="request evidence", target=None, proposal=None,
+                 rationale=f"Review {refs[0]} before making changes.", evidence_ids=refs,
+                 risks=[], impact=[], validation=["Compare against the last successful run."],
+                 rollback="No changes proposed.", applied=False)
+    completion = GroqCompletionResult(reply, "offline-test", "test-v1", 10, 20, 30, 0.1, 0)
+    with patch("level2.advice.client.GroqAdviceClient.complete_json", return_value=completion) as model:
+        result = assemble(ctx, analyze, advise, package)
+    model.assert_called_once()
+    assert result["advice"]["metadata"]["error"] is None
+    assert result["advice"]["evidence_ids"] == refs
+    assert result["approval_status"] == "pending_review"
+    assert result["applied"] is False and result["advice"]["applied"] is False
+    assert json.loads(json.dumps(result, allow_nan=False)) == result
+    assert pkg["run_id"] in render_readable_export(result)
+    log = ReviewDecisionLog(tmp_path / "gate.sqlite3")
+    saved = log.record_decision(result, decision="reject", reviewer="offline-test", reason="Test only")
+    assert saved["run_id"] == pkg["run_id"] and result["applied"] is False
+
+
 @pytest.mark.asyncio
 async def test_invalid_sql_transformation(tmp_path: Path, sql_error_store: dict[str, Any]) -> None:
     """Person 3 required Test 1: invalid SQL transformation diagnosis with baseline comparison."""
@@ -87,6 +121,7 @@ async def test_invalid_sql_transformation(tmp_path: Path, sql_error_store: dict[
     _assert_common_package_contract(pkg)
     assert pkg["status"] == "confirmed"
     assert pkg["failure_class"] == "sql_transformation_error"
+    _check_level2(pkg, tmp_path)
     assert pkg["first_affected_component"] == "transform"
     assert "sql" in pkg["root_cause"].lower()
     assert "bbb2222" in pkg["root_cause"]
@@ -124,6 +159,7 @@ async def test_wrong_python_field_lookup(tmp_path: Path, key_error_store: dict[s
     _assert_common_package_contract(pkg)
     assert pkg["status"] == "confirmed"
     assert pkg["failure_class"] == "framework_app_code_defect"
+    _check_level2(pkg, tmp_path)
     assert pkg["first_affected_component"] == "transform"
     assert "temperature" in pkg["root_cause"]
     assert "ddd4444" in pkg["root_cause"]
@@ -594,6 +630,7 @@ async def test_replaceable_async_backend_callable(tmp_path: Path) -> None:
     assert "get_task_logs" in calls
     assert "get_raw_response" in calls
     assert pkg["failure_class"] == "api_rate_limit_dependency"
+    _check_level2(pkg, tmp_path)
     assert pkg["first_affected_component"] == "upstream_api"
     assert "MCP-01" in pkg["evidence_ids"]
     assert "MCP-02" in pkg["evidence_ids"]
@@ -679,6 +716,7 @@ async def test_additional_failure_classes(
     )
     _assert_common_package_contract(pkg)
     assert pkg["failure_class"] == expected_class
+    _check_level2(pkg, tmp_path)
     assert pkg["status"] == expected_status
     if expected_class == "gcp_service_degradation":
         assert any("gcp" in m.lower() for m in pkg["missing_evidence"])
