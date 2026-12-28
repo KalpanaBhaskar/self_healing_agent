@@ -2,6 +2,8 @@
 
 **SHAASTRA 2027 · Self-Healing Platform · Level 2**
 
+**Submission documents** &nbsp; [Architecture for Levels 1 and 2 (PDF, 4 pages)](docs/Current_Architecture.pdf) &nbsp; | &nbsp; [AI usage declaration (PDF, 2 pages)](docs/Current_AI_Usage.pdf)
+
 Current takes one abnormal pipeline signal, investigates the relevant run, and gives an engineer a proposed response with evidence, uncertainty, risks, validation and rollback guidance. **The workflow ends at human review.** Approval records a decision. No agent deploys code, edits a table, grants access or reruns the pipeline.
 
 [Start locally](#start-from-a-fresh-checkout) · [Architecture](#system-architecture) · [Try a failure](#first-investigation) · [Nine scenarios](LEVEL2_DEMO.md) · [Add a failure class](#extend-the-investigator) · [Troubleshooting](#operations-and-troubleshooting)
