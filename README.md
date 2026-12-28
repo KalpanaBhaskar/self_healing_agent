@@ -1,55 +1,104 @@
-# SHAASTRA 2027 | Incident investigation and Level 2 Git attribution
+# Current • Evidence-backed incident investigation
 
-Five weather pipelines run on a five-minute schedule. When a recorded load fails, the reviewer gathers evidence, asks **Groq** for a classification and causal explanation, checks the claims and produces a report for a human operator. The live reviewer requires Groq. Offline unit tests still use fixtures and mock providers.
+**SHAASTRA 2027 · Self-Healing Platform · Level 2**
 
-[Platform operations](data_platform/README.md) · [Groq console](https://console.groq.com/keys)
+Current takes one abnormal pipeline signal, investigates the relevant run, and gives an engineer a proposed response with evidence, uncertainty, risks, validation and rollback guidance. **The workflow ends at human review.** Approval records a decision. No agent deploys code, edits a table, grants access or reruns the pipeline.
 
-## Validate and demonstrate Level 2
+[Start locally](#start-from-a-fresh-checkout) · [Architecture](#system-architecture) · [Try a failure](#first-investigation) · [Nine scenarios](LEVEL2_DEMO.md) · [Add a failure class](#extend-the-investigator) · [Troubleshooting](#operations-and-troubleshooting)
 
-Open [Groq coverage](http://127.0.0.1:8501/coverage) to inspect saved results and run commands for all nine classes. See the [recording walkthrough and nine-class test matrix](LEVEL2_DEMO.md). Run `./Check-Level2.ps1` to test the integrated workflow offline and `python -B -m level2.preflight` to inspect completed reviews, recorded usage and dashboard health.
+**Example.** A weather load fails with a missing field. Both the successful and failed responses contain `temperature_2m`. The deployed code now requests `air_temperature`. Current compares the failing line with the previous deployment, cites the responses and proposes restoring the lookup. If the evidence does not isolate an edit, the Git verdict remains uncertain.
 
-## Level 2 review on the local dashboard
+## What runs where
 
-Open [the dashboard](http://127.0.0.1:8501) and select a completed investigation. Choose **Level 2 review** above the trace tabs. New reports queue automatically. For an older report, select **Generate review** once. This sends selected, sanitized evidence to Groq and uses quota. If Groq is unavailable, the original report remains accessible. Wait for quota to recover before retrying.
+| Component | Responsibility |
+|---|---|
+| [Data platform](data_platform/README.md) | Prefect schedules five city partitions every five minutes. Python fetches Open-Meteo data and records the raw response before validating and loading it. |
+| [Monitoring](monitoring/README.md) | Poll run facts and metrics, detect abnormal signals, group related failures and follow recovery. |
+| [Evidence adapters](adapters/README.md) | Serve authorized operational views, Prefect records and bounded Git snapshots through read-only tools. |
+| [Investigator](agent/graph.py) | A LangGraph state machine selects a playbook, tests competing causes, reconstructs a timeline and verifies a cited diagnosis. |
+| [Impact](level2/evidence/README.md) and [recommendations](level2/advice/recommender.py) | Map observed and possible effects, sanitize evidence, request Groq advice and verify it before publication. |
+| [Dashboard](dashboard/live.py) and [review service](dashboard/reviews.py) | Show the trace and approval package, record one decision per version and handle follow-up questions. |
 
-1. Check the incident summary and uncertainties. Expand **Impact and Affected Components** to distinguish observed impact from possible impact.
-2. Inspect the proposal, risks, validation steps, rollback plan and evidence references. The model receives shortened excerpts. The local report retains the full evidence.
-3. Use **Review decision** to enter your name and reason. Requesting further investigation also requires a question. Each version accepts one decision. False alarms require none. A decision records your assessment and never executes a fix. Choose **Request more investigation** to queue another analysis. The worker rechecks the saved evidence and asks Groq to address the question. It does not fetch new telemetry or run a fix. The latest page refreshes until the next version is ready. Select a version number to compare the reports. If the model is unavailable, use **Retry investigation** after the quota recovers. The original decision and report remain unchanged.
-4. Reopen the review to see decision history. JSON and HTML downloads reflect the original package. The separate history is available at `/api/review/{run_id}/history`.
+## System architecture
 
-To repeat a lab scenario, run the same command again (for example, `./Run-FailureLab.ps1 -Case lookup`). A fresh run has its own ID. Matching failures within the grouping window (default 10 minutes from the lead run) can share an investigation. To get an independent decision, use a new run outside that window. An approved or rejected package stays closed.
+```mermaid
+flowchart TB
+  subgraph Workload["1 • Data processing"]
+    A[Prefect schedule] --> B[City flow]
+    C[Open-Meteo] --> B
+    B --> D[(Raw payloads)]
+    D --> E{Quality checks}
+    E -->|Pass| F[(Processed readings)]
+    E -->|Reject| Q[(Quarantine)]
+  end
+  subgraph Evidence["2 • Evidence and detection"]
+    B --> O[(Run facts and metrics)]
+    E --> O
+    F --> O
+    A --> L[Prefect states and logs]
+    G[Committed Git snapshots] --> T[Read-only evidence tools]
+    D --> T
+    O --> T
+    L --> T
+    O --> M[Detect and group alerts]
+  end
+  subgraph Review["3 • Investigation and human review"]
+    M --> R[LangGraph investigation]
+    T --> R
+    R --> V[Verify diagnosis and citations]
+    V --> I[Map impact]
+    I --> P[Propose and verify advice]
+    P --> H[Versioned JSON and HTML]
+    H --> U{Engineer decision}
+    U -->|Approve or reject| J[(Decision log)]
+    U -->|Request investigation| K[Saved question and original evidence]
+    K --> I
+  end
+  X[Groq hosted models] <--> R
+  X <--> P
+```
 
-Local files live in `output/integrated/level2/` with one JSON and HTML pair per version. Decisions and returns share `output/integrated/review.sqlite3`. Keep this local-only dashboard private. Reviewer names are self-reported.
+Only the ingestion process writes weather data. The reviewer reads operational evidence and writes its own reports, traces, history and decisions. The return arrow reuses the saved evidence for another recommendation. It cannot trigger the weather pipeline.
 
-## Level 2 team handoff
+### Why these choices
 
-Run `python -B -m level2.platform` from the repository root for three offline contract checks. See the [team interface and example packages](level2/platform/README.md) for individual assignments and testing instructions. On a completed report, **Download team JSON** exports the input for the next investigation stage. Treat live exports as private data.
+| Choice | Reason | Trade-off |
+|---|---|---|
+| Prefect plus LangGraph | Prefect answers when a job ran and which task failed. LangGraph controls what the agent investigates next. Independent execution keeps a slow model call out of ingestion. | Two services have different identifiers and failure modes. Correlate by run ID and time. |
+| PostgreSQL plus local SQLite | PostgreSQL stores operational facts and a separate history service persists incident lifecycle. SQLite keeps local deduplication, checkpoints and review decisions across restarts. | The review worker is designed for a single local deployment. Multiple replicas need coordinated storage and job ownership. |
+| Original bytes plus processed tables | Comparing raw, validated and loaded values separates source defects from internal transformations. | Retained payloads need access controls and a retention policy. |
+| Dynamic YAML playbooks plus Python checks | A model can suggest a hypothesis. Code controls tool access, budgets, evidence references and the final gate. | New evidence types need an adapter and tests. Confidence is a heuristic, not a probability. |
+| Deployment snapshots | A recent push alone cannot establish what executed. A bounded snapshot limits the code visible to the reviewer. | Missing history, dirty builds and ambiguous edits can prevent attribution. |
+| Docker isolation | The lab uses separate storage. PostgreSQL drills use temporary containers without external networking. | Real external services, network conditions and Groq quotas can still affect demonstrations. |
 
-The trace graph opens in plain English. Select **Show technical details** to see the original diagnostic wording, or select any card for the underlying records. The summaries use the existing evidence locally and make no extra model calls.
+### Deployment boundaries
 
-## What changed since Level 1
+```mermaid
+flowchart LR
+  Operator[Operator on Windows] --> Start[Start-Demo.ps1]
+  Start --> P[Platform Compose project]
+  Start --> R[Review Compose project]
+  P --> PF[Prefect 4200]
+  P --> DB[(Platform PostgreSQL)]
+  P --> LB[(Weather Lab PostgreSQL)]
+  P --> PG[pgAdmin 5050]
+  R --> UI[Current 8501]
+  R --> HS[(Incident history)]
+  UI -->|Restricted reads| DB
+  UI -->|Restricted reads| LB
+  UI -->|Flow states| PF
+  UI --> Files[Local reports and SQLite]
+  UI -->|Selected masked context| Groq[Groq API]
+```
 
-Level 1 runs five scheduled weather pipelines, preserves raw data in PostgreSQL and uses Prefect and Groq to investigate failed loads. Its Weather Lab can reproduce a renamed database column and a missing input field. Level 2 adds a second question to each investigation — **did a deployed code change cause the failure?**
-
-| Area | Level 1 | Added in this branch |
-| --- | --- | --- |
-| Deployment tracking | Recorded build fingerprints and Git metadata | Links each run to a registered Docker image and checks the last healthy deployment for the same city and environment. |
-| Git evidence | Operators compared revisions manually | Read-only Git tools compare selected source files from verified revisions. The reviewer uses snapshots, so a newer GitHub push cannot stand in for deployed code. |
-| Source location | Reports included logs and database errors | Matches Prefect traceback frames to deployed files, functions and lines, then checks SQL references or changed field lookups against runtime evidence. |
-| Diagnosis | Explained the incident and cited evidence | Adds a separate Git verdict. The agent names a commit only when the evidence isolates the edit that caused the failure. |
-| Dashboard | Showed reports and investigation events | Adds plain-language explanations, expandable evidence, run IDs and an interactive trace graph. |
-| Failure testing | Schema and data quality scenarios | Adds eight isolated Git scenarios, including a faulty commit followed by a harmless one and a faulty commit that was never deployed. |
-
-**Try the multi-commit demo.** After startup, run `.\Run-GitLab.ps1 -Case multi`. Select the printed failed run ID in Weather Lab. Under **Overview → Git attribution**, compare **Introduced by** with **Deployed**. Open **Trace graph** to inspect the evidence behind the verdict.
-
-The reviewer remains read-only. The lab script runs the healthy image again after the deliberate failure. It does not demonstrate automatic repair or production rollback.
+Keep the demo on localhost. The reviewer uses restricted data credentials and a Docker secret for Groq. PostgreSQL runs inside Docker. Keep its volumes and generated environment files together between sessions. Closing the browser leaves containers running.
 
 ## Start from a fresh checkout
 
-Use Windows PowerShell, Git, Docker Desktop with Linux containers and a recent Docker Compose v2 with environment-backed secrets. Internet access is needed for weather data, Groq and initial image downloads.
+Use Windows PowerShell, Python 3.10+ on PATH, Git, Docker Desktop with Linux containers and a recent Docker Compose v2 with environment-backed secrets. Internet access is needed for weather data, Groq and initial image downloads.
 
 ~~~powershell
-git clone --branch feature/level2-git-investigation https://github.com/KalpanaBhaskar/self_healing_agent.git
+git clone --branch main https://github.com/KalpanaBhaskar/self_healing_agent.git
 cd self_healing_agent
 notepad .env
 ~~~
@@ -59,6 +108,7 @@ In the repository root, save one line `GROQ_API_KEY=your_key_here` with your own
 ~~~powershell
 .\Start-Demo.ps1
 .\Check-Demo.ps1
+# Optional paid API rehearsal after the scheduled runs appear
 .\Check-Demo.ps1 -Rehearse -RequireGroq
 ~~~
 
@@ -69,6 +119,114 @@ Allow one schedule on a fresh machine. The first check reads status. Rehearsal m
 | [Current](http://127.0.0.1:8501) | Scheduled city history and Weather Lab incidents. Present hides the city cards. |
 | [Prefect](http://127.0.0.1:4200) | Flow and task states, duration, retries and logs. Match the run ID and timestamp. |
 | [pgAdmin](http://localhost:5050) | PostgreSQL tables and restricted views. Credentials stay in the platform environment file. |
+
+## First investigation
+
+1. Start with `.\Start-Demo.ps1`. In [Current](http://127.0.0.1:8501/) watch **Scheduled** for new runs. [Prefect](http://127.0.0.1:4200) shows the matching flow. Healthy flows alone do not create failure reports.
+2. Run `.\Run-FailureLab.ps1 -Case lookup`. The operator creates an isolated repository and runs a healthy build, a broken build and a healthy control. Copy the failed run ID. The final control is scripted by the operator.
+3. Select **Weather Lab** and the matching failed run. Review **Overview**, **Trace graph**, **Possible causes** and **Activity log**. Compare the actual run ID, evidence citations, deployment and source line.
+4. Choose **Open review**. Inspect the affected components, proposal, risks, validation and rollback. To test the return path, enter your name, a reason and “Which field is present in both responses?” Choose **Request more investigation**. Compare versions 1 and 2.
+5. Open [Groq coverage](http://127.0.0.1:8501/coverage) to see verified reviews by class. A clean clone starts without prior reports. A saved example does not establish current API availability or model accuracy.
+
+### How a recommendation becomes a decision
+
+```mermaid
+sequenceDiagram
+  participant Engineer
+  participant UI as Review service
+  participant Store as Local files and SQLite
+  participant Agent as Evidence and advice
+  participant Model as Groq
+  Agent->>Model: Send selected evidence and impact
+  Model-->>Agent: Proposed action and citations
+  Agent->>Agent: Check references, target and read-only flags
+  Agent->>Store: Save v1 JSON and HTML
+  Engineer->>UI: Inspect version and submit decision
+  UI->>Store: Check latest version and append decision
+  alt Approve or reject
+    UI-->>Engineer: Show recorded decision and stop
+  else Request more investigation
+    UI->>Store: Reserve next version and save question
+    UI->>Agent: Reload original report and question
+    Agent->>Model: Reassess the evidence
+    Model-->>Agent: Answer and updated recommendation
+    Agent->>Store: Verify and link next version
+    UI-->>Engineer: Compare versions and decide again
+  end
+```
+
+A false alarm needs no approval. The server rejects duplicate decisions and stale versions. If a provider request fails, the saved question remains available for retry. The follow-up re-examines captured evidence. It cannot discover telemetry that was never captured.
+
+## Investigation framework
+
+### Detection and correlation
+
+A run can finish successfully while delivering stale, duplicate or implausible values. The monitor checks failed tasks alongside configured freshness, duration, value and batch-volume signals. [Grouping](monitoring/grouping.py) compares compatible facts within a configurable window, normally ten minutes. For example, matching SQL failures need the same environment, dataset, task, deployed revision, schema version, SQLSTATE and normalized error digest. Each member retains its run ID. Weak matches remain separate.
+
+The [lifecycle tracker](monitoring/LIFECYCLE.md) follows affected partitions and subsequent healthy observations. A human decision alone cannot mark an incident recovered. See [freshness](monitoring/FRESHNESS.md), [values](monitoring/VALUES.md), [volume](monitoring/VOLUME.md) and [combined signals](monitoring/SILENT.md).
+
+### What the agent can ask
+
+| Tool examples | Evidence and use |
+|---|---|
+| `get_task_logs`, `get_pipeline_runs`, `get_metrics` | Locate the earliest failing task, time and healthy comparison. |
+| `get_raw_response`, `get_quality_results` | Compare original input with the validation record. |
+| `get_sql_errors`, `get_schema_history` | Separate a changed destination contract from a bad query. |
+| `get_deployed_version`, `get_last_healthy_version` | Establish which revisions ran in the affected partition. |
+| `get_changed_files`, `get_commit_diff`, `get_runtime_location`, `find_symbol` | Connect the failing frame to a bounded set of source changes. |
+
+The model proposes a class and drafts the explanation. Python controls which tools run, checks evidence IDs, evaluates supporting and conflicting observations and limits the search. Defaults allow three investigation rounds, 40 evidence calls and one re-evaluation. A high score cannot replace missing deployment evidence. The [playbooks](agent/playbooks/) include a generic fallback for unfamiliar failures.
+
+### Handoff contract
+
+```mermaid
+flowchart LR
+  A[Signal and report] --> B[Context with run ID and version]
+  B --> C[Impact and dependencies]
+  B --> D[Groq advice]
+  C --> D
+  B --> E[Validate package]
+  C --> E
+  D --> E
+  E --> F[Read-only report and separate decision log]
+```
+
+The [contract validator](level2/platform/__init__.py) checks identity, version, references and read-only flags at every boundary. Observed impact needs citations. Downstream dependencies may be merely possible. A weak or ungrounded recommendation can be downgraded to a request for evidence. **Uncertain** describes the diagnosis. **Verification passed** describes the advice checks. Neither is human approval.
+
+## Extend the investigator
+
+To support a new failure class such as delayed message delivery:
+
+1. Define the intake signal and a repeatable positive case, then add a healthy control and a misleading symptom from another class.
+2. Copy a nearby [YAML playbook](agent/playbooks/data_pipeline_failure.yaml) to a new file under `agent/playbooks/`. Give it a unique `failure_class`, domain, symptoms, indicators, alternative causes, required and optional evidence, investigation steps and conditions for support, rejection and missing information.
+3. Reuse existing read-only tools where possible. For a new source, implement a restricted adapter that returns evidence IDs, source, locator, timestamp, run ID and sanitized payload, or states why evidence is missing. A queue integration could expose lag and consumer restart history.
+4. Add source-specific checks for any new claim or proposed action. Include contradictory evidence, false alarms, missing telemetry and malicious log text in tests. Update [coverage](level2/coverage.py) separately if the class should appear in the evaluation matrix.
+5. Rebuild the reviewer. The [registry](agent/playbooks.py) discovers YAML on startup. Run `.\Check-Level2.ps1` and inspect the trace of a new example. Keep expected answers in the test harness.
+
+**Adding a dataset** also requires an ingestion adapter, data contract, persistence rules and partition mapping. The live implementation is weather-specific. The evidence and review interfaces can be reused.
+
+## Run a local incident bundle
+
+For a standalone diagnosis, use Python 3.11 with the [agent dependencies](agent/requirements-person3.txt). Supply an alert JSON containing `alert_id`, `run_id`, `task`, `signal` and an ISO timestamp. Under `bundle/runs/<run_id>/` place `run.json`, `task.log` and, where available, `raw.json`. See [the CLI guide](agent/README.md) and [test fixtures](tests/agent/conftest.py). This path produces the initial report and trace. Use the running dashboard for the complete review workflow.
+
+```powershell
+python -m pip install -r agent/requirements-person3.txt httpx
+# For a hosted diagnosis, set GROQ_API_KEY securely in this process first.
+$env:RCA_MODEL_PROVIDER = "groq"
+$env:RCA_MODEL_NAME = "openai/gpt-oss-20b"
+$env:RCA_MODEL_API_KEY_ENV = "GROQ_API_KEY"
+python -m agent.orchestrator --signal alert.json --bundle-dir bundle --trace reports/incident.jsonl
+```
+
+The standalone CLI defaults to a simulated provider without explicit configuration. The live dashboard requires Groq. Offline regression tests use controlled inputs and model fixtures. They measure code behavior separately from hosted model quality.
+
+## Trust boundaries and reproducibility
+
+- **Inputs.** Treat logs, commits, payloads and review questions as untrusted. Mask sensitive fields, bound excerpts and restrict tool paths. Never submit private data without authorization. Redaction is best effort.
+- **Outputs.** The agent proposes changes only. No repair endpoint is exposed. Review actions write local decision metadata. The operator's lab harness alone creates controlled faults.
+- **Models.** The standard deployment uses Groq `openai/gpt-oss-20b`. Extended drills default to `openai/gpt-oss-120b`. Default temperature is 0 and seed is 42. See [diagnosis prompts](agent/prompts.py) and [advice prompts](level2/advice/prompts.py). Provider updates, live inputs and quotas can change results.
+- **Audit.** Inspect `output/integrated/<run_id>_trace.jsonl`, `<run_id>_approval_package.json` and `level2/<run_id>_level2_v<version>_approval_package.json` with its HTML counterpart. Count diagnosis usage once per run and advice once per version. `python -B -m level2.preflight` reports completed review usage. It is not a billing statement.
+- **Attribution.** This project builds on the starter repository and uses [Prefect](https://github.com/PrefectHQ/prefect), [LangGraph](https://github.com/langchain-ai/langgraph), [PostgreSQL](https://www.postgresql.org/), [Docker](https://www.docker.com/), [Open-Meteo](https://open-meteo.com/), [Groq](https://groq.com/) and [OpenAI gpt-oss](https://github.com/openai/gpt-oss). Project-specific work integrates monitoring, deployment-aware diagnosis, evidence verification, controlled drills and versioned review. See the dependency manifests for additional libraries.
 
 ## Live data flow
 
@@ -102,7 +260,7 @@ Select a failed run in Current and open **Trace graph** after its report is avai
 
 ~~~mermaid
 flowchart TD
-    A[Live or lab run marked failed] --> B[Detector and SQLite alert ledger]
+    A[Failure or abnormal metric] --> B[Detector and SQLite alert ledger]
     B --> C[LangGraph gathers initial evidence]
     C --> D[Groq classification]
     D --> E[Select playbook and test hypotheses]
@@ -116,11 +274,28 @@ flowchart TD
     G -->|Provider unavailable| K[Show error and retry]
 ~~~
 
-- **Monitoring** polls roughly every three seconds, reads up to 180 recent records per database, checks Prefect states and deduplicates alerts by symptom. The integrated trigger is a finished failed database run. The latest scheduled run per city raises a warning after 10 minutes running, 15 minutes without a new start, or a source observation older than 30 minutes at ingestion. Warnings are separate from diagnosis. A worker that stops before recording a failure can require manual inspection.
+- **Monitoring** polls roughly every three seconds, reads up to 180 recent records per database, checks Prefect states and deduplicates alerts by symptom. A finished failure or supported anomaly can trigger diagnosis. The latest scheduled run per city raises a warning after 10 minutes running, 15 minutes without a new start, or a source observation older than 30 minutes at ingestion. Warnings are separate from diagnosis. A worker that stops before recording a failure can require manual inspection.
 - **Evidence** comes from a local read-only adapter, PostgreSQL views and the Prefect API. The agent has no lab controls. It does not need a remote MCP server.
 - **Reasoning** uses Groq's OpenAI-compatible endpoint and `openai/gpt-oss-20b`. Selected signal fields, excerpts of masked operational evidence, timeline and hypotheses leave the machine. Use only data approved for external processing. Model calls consume account quota. Avoid sensitive content in logs.
 - **Verification** checks evidence IDs, unsupported claims and deployment attribution. For column changes and missing fields, local cross-checks can replace the model draft with a precise finding derived from observed facts. Trace records the draft. Evidence score is a coverage heuristic. No automatic repair is executed.
-- **Review** shows Overview, Evidence, Hypotheses and Trace. Check the provider on the individual report. Old reports retain their original model even after a restart. Download report exports JSON. Generated JSON, HTML, trace JSONL, SQLite memory and checkpoints stay in `output/integrated/`.
+- **Review** shows Overview, Trace graph, Evidence, Possible causes and Activity log. Check the provider on the individual report. Old reports retain their original model even after a restart. Download report exports JSON. Generated JSON, HTML, trace JSONL, SQLite memory and checkpoints stay in `output/integrated/`.
+
+## Validate and demonstrate Level 2
+
+Open [Groq coverage](http://127.0.0.1:8501/coverage) to inspect saved results and run commands for all nine classes. See the [recording walkthrough and nine-class test matrix](LEVEL2_DEMO.md). Run `./Check-Level2.ps1` to test the integrated workflow offline and `python -B -m level2.preflight` to inspect completed reviews, recorded usage and dashboard health.
+
+## Level 2 review on the local dashboard
+
+Open [the dashboard](http://127.0.0.1:8501) and select a completed investigation. Choose **Level 2 review** above the trace tabs. New reports queue automatically. For an older report, select **Generate review** once. This sends selected, sanitized evidence to Groq and uses quota. If Groq is unavailable, the original report remains accessible. Wait for quota to recover before retrying.
+
+1. Check the incident summary and uncertainties. Expand **Impact and Affected Components** to distinguish observed impact from possible impact.
+2. Inspect the proposal, risks, validation steps, rollback plan and evidence references. The model receives shortened excerpts. The local report retains the full evidence.
+3. Use **Review decision** to enter your name and reason. Requesting further investigation also requires a question. Each version accepts one decision. False alarms require none. A decision records your assessment and never executes a fix. Choose **Request more investigation** to queue another analysis. The worker rechecks the saved evidence and asks Groq to address the question. It does not fetch new telemetry or run a fix. The latest page refreshes until the next version is ready. Select a version number to compare the reports. If the model is unavailable, use **Retry investigation** after the quota recovers. The original decision and report remain unchanged.
+4. Reopen the review to see decision history. JSON and HTML downloads reflect the original package. The separate history is available at `/api/review/{run_id}/history`.
+
+To repeat a lab scenario, run the same command again (for example, `./Run-FailureLab.ps1 -Case lookup`). A fresh run has its own ID. Matching failures within the grouping window (default 10 minutes from the lead run) can share an investigation. To get an independent decision, use a new run outside that window. An approved or rejected package stays closed.
+
+Local files live in `output/integrated/level2/` with one JSON and HTML pair per version. Decisions and returns share `output/integrated/review.sqlite3`. Keep this local-only dashboard private. Reviewer names are self-reported.
 
 ## Isolated failure lab
 
@@ -178,9 +353,9 @@ LIMIT 10;
 
 **Git and deployment:** The startup scripts read the local Git revision and working tree when building Docker images. A GitHub push does not update a running container. Rebuild after a code change. A clean build can record `deployed_sha`. A dirty or unknown build leaves it null. `base_sha` is the previous successful load's deployed revision for that city and can also be null. Use the source fingerprint for comparison, never as proof of a Git commit. The reviewer compares read-only snapshots of deployed revisions. A push alone never changes the running deployment.
 
-## Level 2 · Tasks 1E and 1F
+## How Git attribution works
 
-**1E decides whether a deployed change explains a failure.** The dashboard shows the result under **Overview → Git attribution** and **Trace graph**. Select the Git attribution card to inspect the supporting records. Earlier reports retain their original details.
+**Did the deployed edit cause the failure?** The dashboard shows the result under **Overview → Git attribution** and **Trace graph**. Select the Git attribution card to inspect the supporting records. Earlier reports retain their original details.
 
 ```mermaid
 flowchart LR
@@ -203,7 +378,7 @@ Groq investigates the incident. Python checks the evidence and generates the Git
 
 Only confirmed attribution names a responsible commit. The normal exporter captures 12 recent revisions. The comparison follows up to 20 first-parent revisions and stops at merges. Missing intermediate snapshots, multiple edits to the failing file or a truncated diff prevent a definitive commit assignment. The inspected scope covers selected platform code, configuration and SQL migrations. See [snapshot rules](adapters/git_snapshot.py).
 
-**1F tests the decision with real local commits.** Start Docker Desktop and use Python 3.10+ and Git on the host. From the repository root with the environment configured, run the startup command if stopped, then run one case.
+**Test the verdict with real local commits.** Start Docker Desktop and use Python 3.10+ and Git on the host. From the repository root with the environment configured, run the startup command if stopped, then run one case.
 
 ~~~powershell
 .\Start-Demo.ps1
@@ -229,7 +404,7 @@ Use `-Case all` for the full sequence. Each case uses live weather for its healt
 
 ## See a failure
 
-Run the following after starting with `-Lab`. This sends four fresh Chennai requests through an on-demand Prefect flow. The operator controls the test environment. The investigator has no fault controls.
+Run the following after running `.\Start-Demo.ps1`. This sends four fresh Chennai requests through an on-demand Prefect flow. The operator controls the test environment. The investigator has no fault controls.
 
 ```powershell
 .\tests\platform\run-lab.ps1 -Case all
