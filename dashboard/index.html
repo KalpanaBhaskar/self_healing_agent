@@ -1,18 +1,18 @@
 <!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Current &middot; Incident review</title><link rel="stylesheet" href="/style.css"><script defer src="/explanations.js"></script><script defer src="/graph.js"></script><script defer src="/app.js"></script></head>
-<body><header><div class="wrap flex"><div class="brand"><svg viewBox="0 0 38 38" aria-hidden="true"><rect width="38" height="38" rx="11" fill="#76ebc9"/><path d="M6 21h6l4-10 6 16 4-9h6" fill="none" stroke="#102c39" stroke-width="3" stroke-linejoin="round"/></svg>Current</div><span class="crumb">Weather operations</span><div class="grow"></div><span class="mode">Read-only</span><a href="http://127.0.0.1:4200" target="_blank" rel="noopener">Prefect ↗</a><button id="focus">Present</button></div></header>
-<main class="wrap"><section class="flex top"><div><h1>Incident review</h1><div id="clock">Connecting to the platform…</div></div><div class="grow"></div><a href="/coverage">Groq coverage</a><span id="health"></span></section>
-<div id="cities"></div>
-<details id="labGuide"><summary>Failure Lab &nbsp; · &nbsp; Choose a scenario</summary>
+<body><header><div class="wrap flex"><div class="brand"><svg viewBox="0 0 38 38" aria-hidden="true"><rect width="38" height="38" rx="11" fill="#76ebc9"/><path d="M6 21h6l4-10 6 16 4-9h6" fill="none" stroke="#102c39" stroke-width="3" stroke-linejoin="round"/></svg>Current</div><nav aria-label="Main"><a class="activeNav" href="/" aria-current="page">Incidents</a><a class="coverageLink" href="/coverage"><svg viewBox="0 0 20 20" width="18" aria-hidden="true"><path d="M3 15V9m6 6V4m6 11V7" stroke="currentColor" stroke-width="3" stroke-linecap="round"/></svg>Groq coverage <strong id="coverageCount" aria-label="Verified failure classes">→</strong></a></nav><div class="grow"></div><span class="mode">Read-only</span><a href="http://127.0.0.1:4200" target="_blank" rel="noopener">Prefect ↗</a><button id="focus">Present</button></div></header>
+<main class="wrap"><section class="flex top"><div><h1>Incident review</h1><div id="clock">Connecting to the platform…</div></div><div class="grow"></div><span id="health"></span></section>
+<section class="schedule"><div class="scheduleTitle"><h2>Scheduled pipelines</h2><div class="legend"><span>Healthy</span><span>Attention</span><span>Failed</span></div></div><div id="cities"></div></section><div class="tools">
+<details id="labGuide"><summary>Failure Lab · Run a test</summary>
 <div class="labTools"><select id="labCase" aria-label="Failure scenario"></select>
 <code id="labCommand"></code><button id="copyLab">Copy command</button></div>
 <p id="labDescription"></p>
 <small>Run in PowerShell from the repository root. Tests use the lab database and Groq quota. This dashboard only displays commands.</small>
 </details>
 <details id="history"><summary id="historyTitle">Incident history</summary>
-<div id="historyRows"></div></details><div class="work">
-<aside><div class="flex"><h2>Run history</h2><span id="count"></span></div>
+<div id="historyRows"></div></details></div><div class="work">
+<aside><div class="flex"><h2>Pipeline runs</h2><span id="count"></span></div>
 <div class="filters" id="filters"><button data-filter="lab" class="on">Weather Lab</button><button data-filter="live">Scheduled</button></div>
 <div id="runs"></div></aside>
 <article id="detail" aria-live="polite">Waiting for the first run…</article></div>

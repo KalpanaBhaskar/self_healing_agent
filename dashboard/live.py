@@ -213,6 +213,11 @@ class Handler(ReviewRoutes, BaseHTTPRequestHandler):
         path=urlsplit(self.path).path
         if match := ROUTE.fullmatch(path):
             return self.review_get(match)
+        if path == "/api/coverage":
+            from level2.coverage import coverage, CLASSES
+            results, _ = coverage(ROOT)
+            return self.reply(json.dumps(dict(checked=len(results.keys() & CLASSES.keys()),
+                                              total=len(CLASSES))), mime="application/json")
         if path == "/coverage":
             from level2.coverage import render
             return self.reply(render(ROOT))

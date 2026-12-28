@@ -146,7 +146,7 @@ function render(){
  if(!r){$("detail").innerHTML=`<h2>No ${filter==="lab"?"lab":"scheduled"} runs yet</h2><p>Waiting for the next flow. This page refreshes automatically.</p>`;return}
  const p=report
  const header=groupPanel(r)+`<div class="flex"><span class="kicker">${env(r)} &nbsp; / &nbsp; ${esc(r.partition_key)}</span><div class="grow"></div>${state(r)}${p?tag(p.status==="confirmed"?"Cause confirmed":title(p.status),p.status==="confirmed"?"":"gold"):""}</div>`
- const meta=`<div class="muted">${date(r.started_at)} · ${time(r.started_at)} local &nbsp; / &nbsp; Run ${esc(selected.slice(0,8))} &nbsp; / &nbsp; ${esc(title(r.task))}${p?" / Report: "+esc(p.usage.model_provider)+" / "+esc(p.usage.model_name)+" / "+esc(p.usage.total_tokens)+" tokens":""}</div>`
+ const meta=`<div class="muted runMeta">${date(r.started_at)} · ${time(r.started_at)} local &nbsp; / &nbsp; Run ${esc(selected.slice(0,8))} &nbsp; / &nbsp; ${esc(title(r.task))}${p?" · "+esc(p.usage.total_tokens)+" tokens":""}</div>`
  if(r.group && r.review_id!==r.run_id){
    $("detail").innerHTML=header+"<h2>Linked alert</h2>"+meta+fact(1,"This run",esc(r.partition_key)+" · "+esc(r.status)+" · "+esc(r.task))+
      fact(2,"Shared investigation","Select the city marked Report above to inspect the evidence and trace for the first run.")+
@@ -168,13 +168,13 @@ function render(){
  }
  if(!p && r.stale){$("detail").innerHTML=header+"<h2>Stale data</h2>"+meta+fact(1,"Freshness check",freshnessText(r))+fact(2,"Review","Waiting for the investigation report.")+details("Run record",r);return}
  if(!p){$("detail").innerHTML=header+`<h2>${r.status==="failed"?"Investigating failure…":r.status==="running"?"In progress":"Run completed"}</h2>`+meta+`<div class="finding"><p>${r.status==="failed"?"Collecting evidence and comparing alternative explanations.":r.status==="running"?"Waiting for task results.":"The pipeline completed without a recorded failure."}</p></div>`+fact(1,"HTTP response",r.http_status||"Pending")+fact(2,"Request duration",r.duration_ms?`${r.duration_ms} ms`:"Pending")+fact(3,"Prefect state",r.prefect||"Outside recent run window")+(r.elapsed_seconds!=null?fact(4,"Load duration",r.elapsed_seconds+" s"):"")+details("Run record",r);return}
- const titles={schema_contract_change:"Database schema mismatch",data_quality_source_anomaly:"Missing field at validation",api_rate_limit_dependency:"Upstream request failure"}
- const stats=[["Evidence score",Math.round(100*p.confidence)+"%"],["Evidence",p.evidence.length],["Tool calls",p.usage.tool_calls],["Investigation",Number(p.usage.duration_seconds).toFixed(2)+" s"]]
+ const titles={schema_contract_change:"Database schema mismatch",data_quality_source_anomaly:"Unexpected source data",framework_app_code_defect:"Application code error",sql_transformation_error:"SQL transformation error",data_pipeline_failure:"Pipeline failure",api_rate_limit_dependency:"Upstream request failure"}
+ const stats=[["Confidence",Math.round(100*p.confidence)+"%"],["Evidence records",p.evidence.length],["Tool calls",p.usage.tool_calls],["Investigation",Number(p.usage.duration_seconds).toFixed(2)+" s"]]
  $("detail").innerHTML=header+`<h2>${esc(alertName(r)||(r.value_alerts?"Value anomaly":r.volume_alert?"Volume "+r.volume.status:r.stale?"Stale data":titles[p.failure_class]||title(p.failure_class)))}</h2>`+meta+
  `<section class="finding"><div class="kicker">${p.status==="confirmed"?"Root cause":"Assessment"} · ${esc(p.severity)} severity</div><p>${esc(traceStory(r,p).cause)}</p></section><div class="stats">${stats.map(([k,v])=>`<div><small>${k}</small><b>${esc(v)}</b></div>`).join("")}</div>
- <div class="links"><a target="_blank" rel="noopener" href="/review/${encodeURIComponent(selected)}">Level 2 review · Impact, advice & decision ↗</a></div>
- <div class="tabs">${["Overview","Trace graph","Evidence","Hypotheses","Trace"].map(t=>`<button class="${tab===t?"on":""}" data-tab="${t}">${t}</button>`).join("")}</div><div id="panel"></div>
- <div class="links"><a href="http://127.0.0.1:4200" target="_blank" rel="noopener">Open Prefect ↗</a><a download href="/api/context/${encodeURIComponent(selected)}">Download team JSON ↓</a><button id="download">Download report ↓</button></div>`
+ <div class="reviewBar"><div><b>Level 2 review</b><small>Check affected components, proposed changes and risks.</small></div><a target="_blank" rel="noopener" href="/review/${encodeURIComponent(selected)}">Open review ↗</a></div>
+ <div class="tabs">${["Overview","Trace graph","Evidence","Hypotheses","Trace"].map(t=>`<button class="${tab===t?"on":""}" data-tab="${t}">${t==="Trace"?"Activity log":t==="Hypotheses"?"Possible causes":t}</button>`).join("")}</div><div id="panel"></div>
+ <div class="links"><a href="http://127.0.0.1:4200" target="_blank" rel="noopener">Open Prefect ↗</a><a download href="/api/context/${encodeURIComponent(selected)}">Download context ↓</a><button id="download">Download report ↓</button></div>`
  if(tab==="Trace graph") renderGraph(r,p,trace)
  else $("panel").innerHTML=tab==="Overview"?overview(r,p):tab==="Trace"?trace.map(t=>details(`${time(t.timestamp)}   ·   ${title(t.stage)} / ${title(t.event_type)}`,t.data)).join(""):tab==="Evidence"?p.evidence.map(e=>details(`${e.run_id===selected?"Incident":"Baseline"}   ·   ${title(e.source)}   ·   ${time(e.observed_at)}`,e)).join(""):p.hypotheses.map(h=>details(`${title(h.status)}   ·   ${h.claim}`,h)).join("")||"No hypotheses available."
  $("download").onclick=()=>{let a=document.createElement("a");a.href=URL.createObjectURL(new Blob([JSON.stringify(r.group?{...p,incident_group:r.group}:p,null,2)],{type:"application/json"}));a.download=selected+".json";a.click();setTimeout(()=>URL.revokeObjectURL(a.href),500)}
@@ -228,7 +228,7 @@ function list(){
    showLabCase()
  }
  const runs=model.runs.filter(r=>r.environment===filter)
- $("count").textContent=runs.length+" runs"
+ $("count").textContent=runs.length>50?"Latest 50 of "+runs.length:runs.length+" runs"
  $("runs").innerHTML=runs.slice(0,50).map(r=>`<button class="row ${r.run_id===selected?"on":""}" data-run="${esc(r.run_id)}"><div><b>${esc(r.partition_key)} · ${esc(title(r.task))}</b><small>${date(r.started_at)} · ${time(r.started_at)} · ${esc(r.run_id.slice(0,8))}</small></div>${state(r)}</button>`).join("")
 }
 async function choose(id){
@@ -246,16 +246,18 @@ async function refresh(){
  const resp=await fetch("/api/status");model=await resp.json()
  const stale=!model.checked||Date.now()-Date.parse(model.checked)>30000
  document.querySelector(".mode").textContent="Read-only / "+model.provider+" / "+model.model
- $("clock").textContent=`Updated ${time(model.checked)} local  ·  Five-minute schedule  ·  Bars show recent runs`
+ $("clock").textContent=`Updated ${time(model.checked)} local  ·  Scheduled every 5 min`
  const live=model.runs.filter(r=>r.environment==="live")
  const cities=[...new Set(live.map(r=>r.partition_key))].sort()
  let ok=0
  $("cities").innerHTML=cities.map(c=>{
  const events=live.filter(r=>r.partition_key===c).slice(0,14).reverse(),r=events.at(-1)
  const aged=Date.now()-Date.parse(r.started_at)>900000
- if(!aged&&!r.review_signal&&r.status==="success")ok++
- return `<div class="city"><div class="flex"><b>${esc(c)}</b><span class="dot ${aged||r.review_signal?"running":r.status}"></span></div><div class="bars">${'<i class="none"></i>'.repeat(14-events.length)}${events.map(e=>`<i title="${time(e.started_at)} ${e.status}" class="${e.status}"></i>`).join("")}</div><small>${aged?"Schedule late":alertName(r)?alertName(r):r.value_alerts?"Value anomaly":r.stale?"Stale data":title(r.status)} · ${time(r.started_at)}</small></div>`}).join("")
- $("health").textContent=model.errors.length?model.errors.join(" · "):stale?"Monitor delayed":`${ok} / ${cities.length} cities healthy`
+ const issue=aged?"Schedule late":r.status==="failed"?"Failed":alertName(r)?alertName(r):r.value_alerts?"Value anomaly":r.stale?"Stale data":r.review_signal?"Needs review":r.status==="running"?"Running":r.status==="success"?"Healthy":title(r.status)
+ if(issue==="Healthy")ok++
+ return `<div class="city"><div class="flex"><b>${esc(c)}</b><span class="dot ${r.status==="failed"?"failed":issue==="Healthy"?"success":"running"}"></span></div><div class="bars">${'<i class="none"></i>'.repeat(14-events.length)}${events.map(e=>`<i title="${time(e.started_at)} ${e.status}" class="${e.status==="failed"?"failed":e.review_signal||e.stale||e.value_alerts?"running":e.status}"></i>`).join("")}</div><small>${esc(issue)} · ${time(r.started_at)}</small></div>`}).join("")
+ $("health").classList.toggle("warn",!!model.errors.length||stale||ok!==cities.length||!cities.length)
+ $("health").textContent=model.errors.length?model.errors.join(" · "):stale?"Monitor delayed":!cities.length?"Waiting for scheduled runs":`${ok} / ${cities.length} cities healthy`
  const runs=model.runs.filter(r=>r.environment===filter)
  const fail=runs.find(r=>r.review_signal||r.status==="failed")
  const target=filter==="live" && !selected ? runs[0] : fail||runs[0]
@@ -266,10 +268,21 @@ async function refresh(){
    if(!member?.group || member.review_id===selected || member.group.members.length!==document.querySelectorAll("[data-member]").length)await choose(selected)
  }
  else if((runs.find(x=>x.run_id===selected)?.group?.members.length||0)!==(report.incident_group?.members.length||0))await choose(selected)}
- }catch(e){$("health").textContent="Reconnecting…"}finally{loading=false}
+ }catch(e){$("health").classList.add("warn");$("health").textContent="Reconnecting…"}finally{loading=false}
 }
 $("filters").onclick=e=>{if(!e.target.dataset.filter)return;filter=e.target.dataset.filter;document.querySelectorAll("[data-filter]").forEach(b=>b.classList.toggle("on",b.dataset.filter===filter));selected=null;follow=true;newest=null;refresh()}
 $("runs").onclick=e=>{const b=e.target.closest("[data-run]");if(b){follow=true;if(tab!=="Trace graph")tab="Overview";choose(b.dataset.run)}}
 $("detail").onclick=e=>{if(e.target.dataset.member){follow=false;tab="Overview";choose(e.target.dataset.member);return}if(e.target.dataset.tab){tab=e.target.dataset.tab;render()}}
 $("focus").onclick=()=>{$("focus").textContent=document.body.classList.toggle("present")?"Exit presentation":"Present"}
+async function updateCoverage(){
+ const badge=$("coverageCount")
+ try{
+  const res=await fetch("/api/coverage")
+  if(!res.ok)throw Error()
+  const {checked,total}=await res.json()
+  badge.textContent=checked+" / "+total
+  badge.title=checked+" of "+total+" failure classes have verified Groq reviews"
+ }catch{badge.textContent="→"}
+}
+updateCoverage();setInterval(updateCoverage,30000)
 refresh();setInterval(refresh,3500)

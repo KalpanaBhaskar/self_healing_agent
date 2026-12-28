@@ -85,24 +85,51 @@ def render(root):
     for category,(label,case) in CLASSES.items():
         command = "python -B -m level2.drills " + case if case in CASES else "./Run-FailureLab.ps1 -Case " + case
         r = data.get(category)
-        detail = '<td colspan="3">No verified review yet</td>'
+        detail = '<span class="pending">No verified review yet</span>'
         if r:
-            detail = f"""<td>{escape(r['source'])}</td><td>{escape(r['status'])}<br>{escape(r['action'])}</td>
-            <td><a href="/review/{r['run_id']}/v/1">{r['run_id'][:8]} ↗</a><br>{r['tokens']:,} tokens</td>"""
-        rows.append(f"<tr><td><b>{label}</b><br><code>{command}</code></td>{detail}</tr>")
+            style = "good" if r["status"] == "confirmed" else "pending"
+            source = "GCP replay" if r["source"] == "Fixture replay" else r["source"]
+            detail = f"""<span class="source">{escape(source)}</span>
+            <div><span class="{style}">{escape(r['status'].replace('_',' ').capitalize())}</span>
+            <div class="action">{escape(r['action'].capitalize())}</div></div>
+            <div><a class="open" href="/review/{r['run_id']}/v/1">Open review ↗</a>
+            <small>{r['run_id'][:8]} · {r['tokens']:,} tokens</small></div>"""
+        rows.append(f"""<div class="case"><div><b>{label}</b>
+        <details><summary>Run in PowerShell</summary><code>{command}</code></details></div>{detail}</div>""")
     history = []
     for case,rid,actual,status in attempts[:20]:
         link = f'<a href="/review/{rid}">{rid[:8]} ↗</a>' if actual else rid[:8]
-        history.append(f"<tr><td>{escape(case)}</td><td>{link}</td><td>{escape(str(actual or '—'))}</td><td>{status}</td></tr>")
+        observed = CLASSES.get(actual, (actual or "—",))[0]
+        history.append(f"<tr><td>{escape(case)}</td><td>{link}</td><td>{escape(observed)}</td><td>{status}</td></tr>")
     count = sum(k in data for k in CLASSES)
-    return f"""<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-    <title>Groq coverage</title><style>body{{font:16px/1.5 system-ui;background:#f2f7f8;color:#112d3e;max-width:1100px;margin:3% auto;padding:16px}}
-    table{{width:100%;border-collapse:collapse;background:white}}th,td{{text-align:left;padding:14px;border-bottom:1px solid #d8e4ea}}
-    th{{color:white;background:#06484b}}a,b{{color:#00645d}}code{{font-size:13px}}section{{overflow:auto}}</style>
-    <a href="/">← Incident review</a><h1>Groq reviews · {count} of 9 classes</h1>
-    <p>Latest qualifying first review per class. A check means both model stages recorded usage and the recommendation passed verification.
-    An uncertain diagnosis can still pass. A replay uses a saved example, not a live cloud outage.</p>
-    <section><table><tr><th>Case and PowerShell command</th><th>Evidence source</th><th>Finding and action</th><th>Review</th></tr>
-    {''.join(rows)}</table></section><h2>Recent extended drills</h2>
-    <p>Refresh for progress. An incomplete diagnosis may still be running. Check the terminal before repeating a command.</p>
-    <section><table><tr><th>Drill</th><th>Run</th><th>Observed class</th><th>Result</th></tr>{''.join(history)}</table></section></html>"""
+    replays = sum(data[k]["source"] == "Fixture replay" for k in CLASSES if k in data)
+    return f"""<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+    <title>Groq coverage · Current</title><style>
+    *{{box-sizing:border-box}}body{{margin:0;background:#f3f6f8;color:#142e3f;font:15px/1.5 "Segoe UI",system-ui,sans-serif}}
+    main,header div{{max-width:1140px;width:94%;margin:auto}}header{{background:#0f2938;color:white}}
+    header div{{display:flex;align-items:center;gap:22px;min-height:68px}}header b{{font-size:22px}}
+    header a{{color:#def4f0}}header span{{color:#80efd2;font-weight:700}}a{{color:#006458;font-weight:600;text-decoration:none}}a:hover{{text-decoration:underline}}
+    .intro{{display:flex;justify-content:space-between;gap:18px;align-items:center;margin:26px 0 20px}}
+    h1,p{{margin:0}}h1{{letter-spacing:-1px;font-size:30px}}p,small,summary{{color:#536879}}p{{max-width:650px}}
+    .score{{border-radius:14px;background:#0a4947;padding:16px 24px;color:#cff6ef;min-width:235px}}
+    .score b{{font-size:23px;color:white;display:block}}.card{{background:white;border:1px solid #dce5eb;border-radius:14px;overflow:hidden}}
+    .case{{display:grid;grid-template-columns:1.55fr 1fr 1fr 1fr;align-items:center;gap:14px;padding:15px 22px;border-bottom:1px solid #e4ecf0}}
+    .case:last-child{{border:0}}.head{{background:#e7eff2;color:#41586a;font-size:12px;letter-spacing:1px;text-transform:uppercase;font-weight:700;padding-block:10px}}
+    summary{{cursor:pointer;font-weight:600;font-size:13px}}.case summary{{margin-top:4px;color:#006458}}
+    code{{display:block;overflow-wrap:anywhere;user-select:all;background:#eff5f6;padding:8px;margin-top:6px;border-radius:6px}}
+    .pending,.good{{background:#fff2d7;color:#834907;padding:4px 9px;border-radius:7px;font-weight:650;font-size:13px}}
+    .good{{background:#dcf6ec;color:#00614c}}.action,small{{display:block;margin-top:5px;font-size:13px}}
+    .open{{display:inline-block;color:#005a50;background:#e1f6f0;padding:6px 12px;border:1px solid #badecf;border-radius:7px}}
+    .history{{margin:18px 0 40px;padding:18px;overflow:auto}}.history summary{{font-size:16px;color:#006458}}
+    table{{width:100%;border-collapse:collapse}}th,td{{text-align:left;padding:12px;border-bottom:1px solid #e5ecf1}}
+    @media(max-width:740px){{.intro{{display:block}}.score{{margin-top:12px}}.case{{grid-template-columns:1fr 1fr;padding:15px;gap:14px 8px}}
+    .head,header b{{display:none}}.source{{font-size:13px}}.open{{padding:6px 8px}}header div{{justify-content:space-between}}}}
+    </style></head><body><header><div><b>Current</b><a href="/">← Incident review</a><span>Groq coverage</span></div></header>
+    <main><div class="intro"><div><h1>Groq coverage</h1>
+    <p>Each row shows the latest verified v1 report. An uncertain finding means the cause still needs evidence. GCP uses a replayed log.</p></div>
+    <div class="score"><b>{count} of {len(CLASSES)} classes</b>{count-replays} scheduled or lab · {replays} replay</div></div>
+    <section class="card"><div class="case head"><span>Failure class</span><span>Evidence source</span><span>Finding &amp; action</span><span>Saved report</span></div>
+    {''.join(rows)}</section>
+    <details class="card history"><summary>Recent extended drills · {len(history)} attempts</summary>
+    <p>Refresh to see progress. A failed attempt stays here even if an earlier review passed. GCP replay uses an example log. It does not indicate a live cloud outage.</p>
+    <table><tr><th>Drill</th><th>Run</th><th>Observed class</th><th>Result</th></tr>{''.join(history)}</table></details></main></body></html>"""

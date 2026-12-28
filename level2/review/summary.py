@@ -413,6 +413,17 @@ def render_summary_html(
   th,td{{text-align:left;border:1px solid var(--rule);padding:0.45rem 0.65rem;font-size:0.92rem;vertical-align:top}}
   th{{background:#f1f5f9}}
   pre{{white-space:pre-wrap;word-break:break-word;padding:0.75rem;border-radius:8px;background:#102b3b;color:#d9f5ed;max-height:280px;overflow:auto;font:12.5px/1.5 Consolas,monospace}}
+  .card{{overflow-wrap:anywhere;overflow-x:auto}}
+  .reviewActions{{display:flex;align-items:center;gap:12px 18px;flex-wrap:wrap}}
+  .reviewMenu a{{font-size:14px;color:#006457;font-weight:600;text-decoration:none}}
+  .reviewMenu a:hover{{text-decoration:underline}}
+  .reviewActions .coverageBack,.reviewActions .decide{{padding:8px 13px;border-radius:8px;background:#d9f7ec}}
+  .reviewActions .decide{{margin-left:auto;background:#006759;color:white}}
+  .reviewMenu p{{margin:12px 0}}
+  .reviewMenu h2{{margin-top:16px}}
+  #human-review-decisions button{{padding:10px 15px;cursor:pointer}}
+  #human-review-decisions input,#human-review-decisions textarea{{font:inherit;border:1px solid #a2b7be;border-radius:7px}}
+  @media(max-width:650px){{.reviewActions .decide{{width:100%;text-align:center}}.card{{padding:1rem}}}}
   .ev-link{{display:inline-block;background:#e1f5ef;color:#046957;padding:1px 7px;border-radius:5px;text-decoration:none;font-weight:600;font-size:0.86em}}
   .ev-missing{{display:inline-block;background:#ffebe5;color:#a5331c;padding:1px 7px;border-radius:5px;font-weight:600;font-size:0.86em}}
   .map{{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:14px;border:1px solid #dce6ec;border-radius:12px;padding:14px;background:#f6fafc}}

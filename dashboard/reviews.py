@@ -206,12 +206,17 @@ class Reviews:
             page = page.replace("pending_review", html.escape(status), 2)
         base = f"/review/{rid}/v/{version}"
         provenance = html.escape(p["ctx"]["report"].get("drill_source", ""))
-        nav = f"""<section class="card"><a href="/">Dashboard</a> ·
-        <a href="{base}/export" download>Download HTML</a> ·
-        <a href="/api{base}" download>Download JSON</a> ·
-        <a href="#human-review-decisions">Review decision</a>
-        <p>{provenance}</p><p>Groq · {html.escape(meta['model_name'])} · {meta['token_usage']['total_tokens']} tokens · {check}</p>
-        <strong>{html.escape(status or ('No decision required' if p['approval_status'] == 'not_required_false_alarm' else 'Review the evidence below'))}</strong> · No changes applied<p>Versions · {links}</p>{progress}{answer}</section>"""
+        if not status:
+            label = "No decision needed" if p["approval_status"] == "not_required_false_alarm" else "Awaiting review"
+            page = page.replace(p["approval_status"], label, 2)
+        nav = f"""<section class="card reviewMenu">
+        <div class="reviewActions"><a href="/">← Incidents</a>
+        <a class="coverageBack" href="/coverage">Groq coverage</a>
+        <a href="{base}/export" download>Download HTML</a>
+        <a href="/api{base}" download>Download JSON</a>
+        <a class="decide" href="#human-review-decisions">Review decision ↓</a></div>
+        <p class="muted">{provenance + ' · ' if provenance else ''}Groq · {html.escape(meta['model_name'])} · {meta['token_usage']['total_tokens']:,} tokens · {check}</p>
+        <strong>Versions · {links}</strong> &nbsp; · &nbsp; No changes applied{progress}{answer}</section>"""
         return page.replace('<section class="card" id="incident-overview">', nav + '<section class="card" id="incident-overview">', 1)
 
 

@@ -74,3 +74,65 @@ body.present #cities,body.present footer,body.present .top,body.present .crumb{d
 #traceMode{padding:8px 13px;border-radius:8px;background:#e1f4ef;color:#105442;border:1px solid #b3ddd2;font-weight:600}
 #traceMode:hover{background:#c9eee3}
 .graph .lane strong{letter-spacing:.035em}
+
+/* Navigation and incident workspace */
+body{background:#f3f6f8;--rule:#dce5eb;--green:#006854}
+header{position:sticky;top:0;z-index:10;background:#0f2938;box-shadow:0 2px 8px #061e3014}
+header .wrap{min-height:68px;height:auto;gap:20px;padding:10px 0}
+header nav,.coverageLink,.reviewBar,.scheduleTitle,.legend,.tools{display:flex;align-items:center}
+header nav{gap:18px;font-size:14px;font-weight:600;border-left:1px solid #48616d;padding-left:22px}
+.activeNav{color:#e5f1f6}
+.coverageLink{background:#80efd2;color:#073835;padding:9px 13px;border-radius:9px;gap:9px;font-weight:700}
+.coverageLink strong{background:#0b4743;color:white;border-radius:6px;padding:2px 7px;font-size:12px;font-variant-numeric:tabular-nums}
+header .mode{font-size:12px;color:#bfdbdf}
+.top{margin:18px 0 14px;gap:8px}
+#health{background:#e1f4ec;border-radius:9px;padding:7px 12px;max-width:60%;overflow-wrap:anywhere}
+#health.warn{color:#854805;background:#fff1d6}
+.scheduleTitle{justify-content:space-between;margin-bottom:9px}
+.scheduleTitle h2{font-size:15px}
+.legend{gap:15px;font-size:12px;color:var(--muted)}
+.legend span:before{content:"";background:#35b39d;display:inline-block;width:8px;height:8px;border-radius:50%;margin-right:6px}
+.legend span:nth-child(2):before{background:#dfab47}
+.legend span:last-child:before{background:#de6249}
+#cities{margin-bottom:12px;gap:10px}
+.city{padding:10px 14px;border-radius:11px}
+.bars{margin:9px 0 3px;gap:3px}.bars i{height:6px}
+.city small{font-size:12px}
+.tools{gap:10px;margin-bottom:16px;align-items:flex-start;flex-wrap:wrap}
+.tools #history,.tools #labGuide{margin:0;padding:10px 15px;font-size:14px;border-radius:10px}
+.tools #history{flex:1}.tools details[open]{flex-basis:100%!important}
+.tools #history[open]{flex:1 0 100%}
+.work{gap:16px}
+aside,article{box-shadow:0 4px 12px #12304405}
+.row{padding:12px 16px;font-size:14px}.row:hover{background:#eef8f7;opacity:1}
+.row small{font-size:12px}.row .tag{white-space:normal;max-width:44%}
+#detail>.flex{flex-wrap:wrap;gap:8px}#detail>.flex .kicker{margin-right:auto}
+article h2{font-size:clamp(21px,2vw,27px)}
+.finding{background:#eff8f6;border:0;border-left:4px solid #178575;border-radius:4px 10px 10px 4px;margin:15px 0 9px}
+.finding p{font-size:16px;margin-bottom:0}
+.stats{padding:6px 0 14px}.stats b{font-size:18px}
+.reviewBar{justify-content:space-between;gap:12px;background:#f4f7fb;border:1px solid #dfe8ee;padding:12px 16px;border-radius:10px}
+.reviewBar small{display:block;margin-top:2px}
+.reviewBar a{background:#006b5d;color:white;font-weight:650;border-radius:8px;padding:10px 15px;white-space:nowrap;font-size:14px}
+.tabs{margin-top:8px;gap:18px}
+body.present .tools,body.present .schedule,body.present aside{display:none}
+body.present .work{grid-template-columns:1fr;max-width:1080px;margin:20px auto}
+@media(max-width:1120px){header .mode{display:none}.tabs{flex-wrap:wrap;gap:4px 15px}}
+@media(max-width:900px){
+ header .wrap{gap:12px}.activeNav{display:none}header nav{padding:0;border:0}
+ #cities{display:flex;overflow:auto;padding-bottom:4px}.city{min-width:162px;flex:1}
+ .tools{gap:6px}.tools #history,.tools #labGuide{flex-basis:100%;font-size:13px}
+ #runs{max-height:160px}.work{grid-template-columns:minmax(0,1fr)}
+ #health{max-width:100%}.top{margin:12px 0}.runMeta{font-size:12px}
+}
+@media(max-width:620px){
+ header .wrap{flex-wrap:wrap;gap:8px;min-height:0}
+ header nav{order:5;width:100%}.coverageLink{width:100%;justify-content:center}
+ header .brand{font-size:19px;gap:6px}header .brand svg{width:27px}header button{padding:5px 9px}
+ .scheduleTitle{align-items:flex-start;flex-direction:column;gap:4px}
+ .stats{grid-template-columns:1fr 1fr;gap:10px}.stats div{padding:0;border:0}
+ .reviewBar{align-items:stretch;flex-direction:column}.reviewBar a{text-align:center}
+ #detail>.flex .grow{display:none}#detail>.flex .kicker{width:100%}
+ #detail>.flex .tag{white-space:normal}.labTools>*{max-width:100%;min-width:0}
+ #labCommand{white-space:pre-wrap;overflow-wrap:anywhere}
+}
