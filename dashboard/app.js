@@ -172,6 +172,7 @@ function render(){
  const stats=[["Evidence score",Math.round(100*p.confidence)+"%"],["Evidence",p.evidence.length],["Tool calls",p.usage.tool_calls],["Investigation",Number(p.usage.duration_seconds).toFixed(2)+" s"]]
  $("detail").innerHTML=header+`<h2>${esc(alertName(r)||(r.value_alerts?"Value anomaly":r.volume_alert?"Volume "+r.volume.status:r.stale?"Stale data":titles[p.failure_class]||title(p.failure_class)))}</h2>`+meta+
  `<section class="finding"><div class="kicker">${p.status==="confirmed"?"Root cause":"Assessment"} · ${esc(p.severity)} severity</div><p>${esc(traceStory(r,p).cause)}</p></section><div class="stats">${stats.map(([k,v])=>`<div><small>${k}</small><b>${esc(v)}</b></div>`).join("")}</div>
+ <div class="links"><a target="_blank" rel="noopener" href="/review/${encodeURIComponent(selected)}">Level 2 review · Impact, advice & decision ↗</a></div>
  <div class="tabs">${["Overview","Trace graph","Evidence","Hypotheses","Trace"].map(t=>`<button class="${tab===t?"on":""}" data-tab="${t}">${t}</button>`).join("")}</div><div id="panel"></div>
  <div class="links"><a href="http://127.0.0.1:4200" target="_blank" rel="noopener">Open Prefect ↗</a><a download href="/api/context/${encodeURIComponent(selected)}">Download team JSON ↓</a><button id="download">Download report ↓</button></div>`
  if(tab==="Trace graph") renderGraph(r,p,trace)

@@ -16,6 +16,7 @@ import httpx
 from adapters.platform import connect, rows, PlatformClient
 from agent.config import AgentConfig, ModelConfig
 from agent.orchestrator import run_incident_agent
+from dashboard.reviews import Reviews, ReviewRoutes, ROUTE
 from dashboard.compat import compatible
 from dashboard.report_loader import load_incident_bundle
 from main import write_html_report
@@ -137,6 +138,7 @@ async def poll():
         rid = args[1]["run_id"]
         try:
             await investigate(*args)
+            Handler.reviews.submit(rid, state.get("groups", {}).get(rid))
             failures.pop(rid, None)
         except Exception as exc:
             retry[rid] = time.monotonic()+90
@@ -193,18 +195,24 @@ async def poll():
             incidents = history.items
         state.update(incidents=incidents,provider=ModelConfig().provider, model=ModelConfig().model_name, runs=runs,groups=groups,reports=[p.name.split("_")[0] for p in reports if p.name.split("_")[0] in visible],
                      errors=errors,checked=datetime.now(timezone.utc))
-        if pending and not jobs:
+        # Share the Groq budget with the separate Level 2 worker.
+        if pending and not jobs and not Handler.reviews.busy():
             args = max(pending, key=lambda a:a[1]["started_at"])
             jobs[args[1]["run_id"]] = asyncio.create_task(review(args))
         await asyncio.sleep(3)
 
 
-class Handler(BaseHTTPRequestHandler):
+class Handler(ReviewRoutes, BaseHTTPRequestHandler):
+    def groups(self):
+        return state.get("groups", {})
+
     def log_message(self,*args):
         pass
 
     def do_GET(self):
         path=urlsplit(self.path).path
+        if match := ROUTE.fullmatch(path):
+            return self.review_get(match)
         if path=="/api/status":
             data=json.dumps(state,default=str).encode()
             mime="application/json"
@@ -244,5 +252,6 @@ if __name__=="__main__":
     if ModelConfig().provider != "groq":
         raise RuntimeError("Live reviewer requires Groq")
     build_model_provider(ModelConfig())
+    Handler.reviews = Reviews(ROOT)
     threading.Thread(target=lambda:asyncio.run(poll()),daemon=True).start()
     ThreadingHTTPServer(("0.0.0.0",8501),Handler).serve_forever()

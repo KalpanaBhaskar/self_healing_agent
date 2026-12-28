@@ -4,6 +4,17 @@ Five weather pipelines run on a five-minute schedule. When a recorded load fails
 
 [Platform operations](data_platform/README.md) · [Groq console](https://console.groq.com/keys)
 
+## Level 2 review on the local dashboard
+
+Open [the dashboard](http://127.0.0.1:8501) and select a completed investigation. Choose **Level 2 review** above the trace tabs. New reports queue automatically. For an older report, select **Generate review** once. This sends selected, sanitized evidence to Groq and uses quota. If Groq is unavailable, the original report remains accessible. Wait for quota to recover before retrying.
+
+1. Check the incident summary and uncertainties. Expand **Impact and Affected Components** to distinguish observed impact from possible impact.
+2. Inspect the proposal, risks, validation steps, rollback plan and evidence references. The model receives shortened excerpts. The local report retains the full evidence.
+3. Use **Review decision** to enter your name and reason. Requesting further investigation also requires a question. Each version accepts one decision. False alarms require none. A decision records your assessment and never executes a fix. A return saves the handoff for the next investigation. Automatic follow-up is pending.
+4. Reopen the review to see decision history. JSON and HTML downloads reflect the original package. The separate history is available at `/api/review/{run_id}/history`.
+
+Local files live in `output/integrated/level2/` with one JSON and HTML pair per version. Decisions and returns share `output/integrated/review.sqlite3`. Keep this local-only dashboard private. Reviewer names are self-reported.
+
 ## Level 2 team handoff
 
 Run `python -B -m level2.platform` from the repository root for three offline contract checks. See the [team interface and example packages](level2/platform/README.md) for individual assignments and testing instructions. On a completed report, **Download team JSON** exports the input for the next investigation stage. Treat live exports as private data.

@@ -106,9 +106,29 @@ def sanitize_context_for_llm(
         security_flags.extend(f.model_dump() for f in flags)
         compact_evidence.append(_compact_evidence_record(rec, redacted_hits))
 
-    evidence_json = json.dumps(compact_evidence, ensure_ascii=False, default=str)
+    # Give each source a share of the prompt, including baseline records at the end.
+    def encode(value):
+        return json.dumps(value, ensure_ascii=False, default=str, separators=(",", ":"))
+
+    evidence_json = encode(compact_evidence)
     if len(evidence_json) > max_evidence_chars:
-        evidence_json = evidence_json[:max_evidence_chars] + "...[TRUNCATED_FOR_BUDGET]"
+        rows = [{"id": e["evidence_id"], "source": e["source"],
+                 "run": "current" if e["run_id"] == ctx["run_id"] else e["run_id"],
+                 "data": ""} for e in compact_evidence]
+        remaining = max(0, max_evidence_chars - len(encode(rows)))
+        ordered = sorted(enumerate(compact_evidence), key=lambda pair: len(encode(pair[1]["payload"])))
+        for position, (index, record) in enumerate(ordered):
+            payload = record["payload"]
+            row = rows[index]
+            share = remaining // (len(rows) - position)
+            if len(encode(payload)) <= share:
+                row["data"] = payload
+            else:
+                row["data"] = encode(payload)[:max(0, share - 42)] + "...[truncated]"
+            remaining = max(0, remaining - len(encode(row["data"])))
+        evidence_json = encode(rows)
+        if len(evidence_json) > max_evidence_chars:
+            evidence_json = evidence_json[:max_evidence_chars] + "...[TRUNCATED_FOR_BUDGET]"
 
     rca = report.get("rca") if isinstance(report.get("rca"), dict) else {}
     raw_root_cause, hits = mask_sensitive_text(str(report.get("root_cause") or rca.get("root_cause") or ""))
@@ -152,6 +172,10 @@ def sanitize_context_for_llm(
         "missing": missing_combined,
         "evidence_ids": [eid for eid in (impact.get("evidence_ids") or []) if eid in evidence_ids],
     }
+
+    if len(encode(impact_summary["timeline"])) > 750:
+        timeline = impact_summary["timeline"]
+        impact_summary["timeline"] = timeline[:1] + ["...timeline shortened..."] + timeline[-2:]
 
     review_question = ctx.get("review_question")
     if review_question:

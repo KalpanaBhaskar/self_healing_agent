@@ -56,7 +56,7 @@ class AdviceConfig:
         default_factory=lambda: max(0, min(5, int(os.getenv("ADVICE_MAX_RETRIES", "2"))))
     )
     max_retry_after_seconds: float = 65.0
-    max_evidence_chars: int = 12000
+    max_evidence_chars: int = 6000
     prompt_version: str = DEFAULT_PROMPT_VERSION
     reasoning_effort: str = "low"
 

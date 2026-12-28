@@ -67,7 +67,7 @@ class TestContractShape(unittest.TestCase):
 
     @unittest.skipUnless(VALIDATE is not None, "handoff platform package not available")
     def test_handoff_examples_produce_valid_impact(self):
-        examples = REPO_ROOT / "Level2_Team_Handoff" / "level2" / "platform" / "examples"
+        examples = REPO_ROOT / "level2" / "platform" / "examples"
         if not examples.is_dir():
             self.skipTest("handoff examples not present")
         for path in sorted(examples.glob("*.json")):
@@ -239,7 +239,7 @@ class TestRcaPackageShape(unittest.TestCase):
 
 class TestFalseAlarm(unittest.TestCase):
     def test_no_affected_components_for_false_alarm(self):
-        path = REPO_ROOT / "Level2_Team_Handoff" / "level2" / "platform" / "examples" / "false_alarm.json"
+        path = REPO_ROOT / "level2" / "platform" / "examples" / "false_alarm.json"
         if not path.is_file():
             self.skipTest("handoff examples not present")
         sample = json.loads(path.read_text(encoding="utf-8"))
