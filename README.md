@@ -6,7 +6,7 @@ Five weather pipelines run on a five-minute schedule. When a recorded load fails
 
 ## Validate and demonstrate Level 2
 
-See the [recording walkthrough and nine-class test matrix](LEVEL2_DEMO.md). Run `./Check-Level2.ps1` to test the integrated workflow offline and `python -B -m level2.preflight` to inspect completed reviews, recorded usage and dashboard health.
+Open [Groq coverage](http://127.0.0.1:8501/coverage) to inspect saved results and run commands for all nine classes. See the [recording walkthrough and nine-class test matrix](LEVEL2_DEMO.md). Run `./Check-Level2.ps1` to test the integrated workflow offline and `python -B -m level2.preflight` to inspect completed reviews, recorded usage and dashboard health.
 
 ## Level 2 review on the local dashboard
 

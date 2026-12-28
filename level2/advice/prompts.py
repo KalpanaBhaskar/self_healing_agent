@@ -6,7 +6,7 @@ answers or example payloads.
 
 from __future__ import annotations
 
-PROMPT_VERSION = "l2-advice-prompts-v1.1"
+PROMPT_VERSION = "l2-advice-prompts-v1.3"
 
 SYSTEM_PROMPT = """You are a read-only Level 2 AI Recommendation advisor for a self-healing data platform.
 

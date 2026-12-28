@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-PROMPT_VERSION = "rca-prompts-v1.0"
+PROMPT_VERSION = "rca-prompts-v1.1"
 
 SYSTEM_GUARDRAIL_PROMPT = """You are a read-only Root Cause Analysis (RCA) agent for a self-healing data platform.
 
@@ -17,6 +17,8 @@ STRICT RULES:
 """
 
 CLASSIFY_PROMPT_TEMPLATE = """Classify the incident into one failure class from the loaded playbooks.
+Classify by the failing operation. Distinguish database connection settings and startup
+configuration from defects in a data transformation executed after connection.
 Return JSON: {{"failure_class": str, "reasoning": str, "alternative_classes": [str]}}.
 
 Signal:
@@ -43,6 +45,8 @@ Already retrieved evidence:
 """
 
 DIAGNOSE_PROMPT_TEMPLATE = """Synthesize a structured Level 1 Root Cause Analysis from verified evidence only.
+Describe only observed conditions. Never infer that a privilege was revoked, a setting
+was deployed or a service was down without direct evidence of that event.
 Distinguish source data, intermediate validation inputs and destination columns. Do not
 attribute a validation rejection to a schema change unless the evidence connects them.
 Separate:

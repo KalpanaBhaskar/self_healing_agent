@@ -8,7 +8,7 @@ from pathlib import Path
 
 DEFAULT_GROQ_BASE_URL = "https://api.groq.com/openai/v1"
 DEFAULT_GROQ_MODEL = "openai/gpt-oss-20b"
-DEFAULT_PROMPT_VERSION = "l2-advice-prompts-v1.1"
+DEFAULT_PROMPT_VERSION = "l2-advice-prompts-v1.3"
 DEFAULT_SECRET_FILE = Path("/run/secrets/groq_key")
 
 

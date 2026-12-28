@@ -79,7 +79,7 @@ class ModelConfig:
     seed: int = field(default_factory=lambda: int(os.getenv("RCA_MODEL_SEED", "42")))
     api_key_env: str = field(default_factory=lambda: os.getenv("RCA_MODEL_API_KEY_ENV", "OPENAI_API_KEY"))
     base_url: str | None = field(default_factory=lambda: os.getenv("RCA_MODEL_BASE_URL"))
-    prompt_version: str = "rca-prompts-v1.0"
+    prompt_version: str = "rca-prompts-v1.1"
 
 
 @dataclass(frozen=True)

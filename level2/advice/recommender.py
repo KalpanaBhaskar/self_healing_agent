@@ -66,6 +66,25 @@ def advise(
         max_evidence_chars=cfg.max_evidence_chars,
     )
     user_prompt = _build_user_prompt(sanitized)
+    if ctx_copy["report"]["status"] in {"uncertain", "inconclusive"}:
+        user_prompt += (
+            "\nThe current diagnosis is unresolved. Explain what can be proven and what is "
+            "still missing. Do not suggest a patch. Both target and proposal MUST be JSON null."
+        )
+    elif ctx_copy["report"]["status"] == "confirmed":
+        user_prompt += (
+            "\nFor a proposed change, copy an exact component name, file path or task identifier "
+            "from the supplied evidence as the target, without embellishment. A permission denial "
+            "alone does not establish entitlement. Seek policy evidence before proposing a grant."
+        )
+
+    if ctx_copy["report"].get("failure_class") == "auth_permissions_connectivity":
+        user_prompt += (
+            "\nAn observed grant or revocation is history, not authorization. Unless an explicit "
+            "current policy establishing intended access is supplied, do not propose permission changes. "
+            "Explain the failure, request the approved policy and specify a read-only check. "
+            "Use JSON null for both target and proposal in that situation."
+        )
 
     metadata: dict[str, Any] = {
         "model_name": cfg.model_name,

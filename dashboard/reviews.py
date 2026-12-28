@@ -111,7 +111,15 @@ class Reviews:
 
     def generate(self, rid, ctx, parent=None):
         try:
-            result = assemble(ctx, analyze, advise, package)
+            advisor = advise
+            if ctx["report"].get("environment") in ("postgres-lab", "replay"):
+                from functools import partial
+                from level2.advice import AdviceConfig
+                model = ctx["report"]["usage"]["model_name"]
+                if model not in ("openai/gpt-oss-120b", "openai/gpt-oss-20b"):
+                    raise ValueError("Unknown drill model")
+                advisor = partial(advise, config=AdviceConfig(model_name=model))
+            result = assemble(ctx, analyze, advisor, package)
             meta = result["advice"]["metadata"]
             if meta["error"] or not meta["token_usage"]["total_tokens"]:
                 code = re.search(r"HTTP [0-9]{3}", str(meta["error"]))
@@ -197,11 +205,12 @@ class Reviews:
         if status:
             page = page.replace("pending_review", html.escape(status), 2)
         base = f"/review/{rid}/v/{version}"
+        provenance = html.escape(p["ctx"]["report"].get("drill_source", ""))
         nav = f"""<section class="card"><a href="/">Dashboard</a> ·
         <a href="{base}/export" download>Download HTML</a> ·
         <a href="/api{base}" download>Download JSON</a> ·
         <a href="#human-review-decisions">Review decision</a>
-        <p>Groq · {html.escape(meta['model_name'])} · {meta['token_usage']['total_tokens']} tokens · {check}</p>
+        <p>{provenance}</p><p>Groq · {html.escape(meta['model_name'])} · {meta['token_usage']['total_tokens']} tokens · {check}</p>
         <strong>{html.escape(status or ('No decision required' if p['approval_status'] == 'not_required_false_alarm' else 'Review the evidence below'))}</strong> · No changes applied<p>Versions · {links}</p>{progress}{answer}</section>"""
         return page.replace('<section class="card" id="incident-overview">', nav + '<section class="card" id="incident-overview">', 1)
 

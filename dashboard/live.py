@@ -213,6 +213,9 @@ class Handler(ReviewRoutes, BaseHTTPRequestHandler):
         path=urlsplit(self.path).path
         if match := ROUTE.fullmatch(path):
             return self.review_get(match)
+        if path == "/coverage":
+            from level2.coverage import render
+            return self.reply(render(ROOT))
         if path=="/api/status":
             data=json.dumps(state,default=str).encode()
             mime="application/json"
