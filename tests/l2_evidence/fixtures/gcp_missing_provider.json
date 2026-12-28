@@ -1,0 +1,30 @@
+{
+  "ctx": {
+    "incident_id": "fx-gcp-missing",
+    "run_id": "fx-gcp-missing",
+    "version": 1,
+    "signal": {"run_id": "fx-gcp-missing", "signal": "task_failure", "task": "load", "timestamp": "2026-02-04T09:30:00Z"},
+    "review_question": null,
+    "report": {
+      "incident_id": "fx-gcp-missing",
+      "run_id": "fx-gcp-missing",
+      "signal": {"run_id": "fx-gcp-missing", "signal": "task_failure", "task": "load", "timestamp": "2026-02-04T09:30:00Z"},
+      "status": "uncertain",
+      "root_cause": "Load failed with a provider-side error, but no cloud provider records were collected. Provider cause cannot be confirmed.",
+      "confidence": 0.3,
+      "severity": "medium",
+      "first_affected_component": "load",
+      "evidence": [
+        {"evidence_id": "e1", "run_id": "fx-gcp-missing", "source": "prefect_logs", "observed_at": "2026-02-04T09:30:12Z", "locator": "task.log#line:4", "payload": {"status": "failed", "log_text": "Provider request failed with HTTP 400"}}
+      ],
+      "dependencies": [["transform", "load"], ["load", "warehouse_dataset"], ["warehouse_dataset", "reporting_consumers"]],
+      "read_only_enforced": true,
+      "applied": false,
+      "missing_evidence": ["Cloud provider job and service event records", "Dataset location configuration"],
+      "rca": {"causal_chain": [
+        {"description": "Load task failed on a provider call; provider-side cause is unverified.", "component": "load", "evidence_ids": ["e1"]}
+      ]},
+      "environment": "fixture"
+    }
+  }
+}

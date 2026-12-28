@@ -1,0 +1,30 @@
+{
+  "ctx": {
+    "incident_id": "fx-cycle",
+    "run_id": "fx-cycle",
+    "version": 1,
+    "signal": {"run_id": "fx-cycle", "signal": "task_failure", "task": "stage_b", "timestamp": "2026-02-07T01:00:00Z"},
+    "review_question": null,
+    "report": {
+      "incident_id": "fx-cycle",
+      "run_id": "fx-cycle",
+      "signal": {"run_id": "fx-cycle", "signal": "task_failure", "task": "stage_b", "timestamp": "2026-02-07T01:00:00Z"},
+      "status": "confirmed",
+      "root_cause": "stage_b failed inside a cyclic dependency declaration.",
+      "confidence": 0.6,
+      "severity": "low",
+      "first_affected_component": "stage_b",
+      "evidence": [
+        {"evidence_id": "e1", "run_id": "fx-cycle", "source": "prefect_logs", "observed_at": "2026-02-07T01:00:05Z", "locator": "task.log#1", "payload": {"status": "failed", "log_text": "stage_b error"}}
+      ],
+      "dependencies": [["stage_a", "stage_b"], ["stage_b", "stage_c"], ["stage_c", "stage_a"], ["stage_b", "final_consumer"]],
+      "read_only_enforced": true,
+      "applied": false,
+      "missing_evidence": [],
+      "rca": {"causal_chain": [
+        {"description": "stage_b raised the recorded error.", "component": "stage_b", "evidence_ids": ["e1"]}
+      ]},
+      "environment": "fixture"
+    }
+  }
+}

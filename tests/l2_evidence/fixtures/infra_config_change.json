@@ -1,0 +1,32 @@
+{
+  "ctx": {
+    "incident_id": "fx-infra-config",
+    "run_id": "fx-infra-config",
+    "version": 1,
+    "signal": {"run_id": "fx-infra-config", "signal": "task_failure", "task": "fetch", "timestamp": "2026-02-05T06:00:00Z"},
+    "review_question": null,
+    "report": {
+      "incident_id": "fx-infra-config",
+      "run_id": "fx-infra-config",
+      "signal": {"run_id": "fx-infra-config", "signal": "task_failure", "task": "fetch", "timestamp": "2026-02-05T06:00:00Z"},
+      "status": "uncertain",
+      "root_cause": "A configuration change touched the API endpoint and timeout. The timeout increase is harmless; the endpoint change coincides with the failures but causation is unproven.",
+      "confidence": 0.4,
+      "severity": "medium",
+      "first_affected_component": "fetch",
+      "evidence": [
+        {"evidence_id": "e1", "run_id": "fx-infra-config", "source": "config_snapshot", "observed_at": "2026-02-05T05:59:00Z", "locator": "config#v7", "payload": {"version": "v7", "settings": {"api_endpoint": "https://api.internal.example/v2", "timeout_seconds": 30, "comment": "bump timeout for cold starts"}}},
+        {"evidence_id": "e2", "run_id": "fx-infra-config", "source": "config_changes", "observed_at": "2026-02-05T05:58:00Z", "locator": "configdiff#v6..v7", "payload": {"diff": [{"key": "timeout_seconds", "old": 10, "new": 30, "note": "harmless capacity change"}, {"key": "api_endpoint", "old": "https://api.internal.example/v1", "new": "https://api.internal.example/v2"}]}},
+        {"evidence_id": "e3", "run_id": "fx-infra-config", "source": "prefect_logs", "observed_at": "2026-02-05T06:00:08Z", "locator": "task.log#line:2", "payload": {"status": "failed", "log_text": "Connection refused by endpoint"}}
+      ],
+      "dependencies": [["orders_api", "fetch"], ["billing_api", "fetch"], ["fetch", "raw_store"]],
+      "read_only_enforced": true,
+      "applied": false,
+      "missing_evidence": ["Endpoint reachability probe from the fetch task", "Rollback test of v6 endpoint"],
+      "rca": {"causal_chain": [
+        {"description": "Fetch fails to connect; config v7 changed both endpoint and timeout around the same window.", "component": "fetch", "evidence_ids": ["e1", "e2", "e3"]}
+      ]},
+      "environment": "fixture"
+    }
+  }
+}

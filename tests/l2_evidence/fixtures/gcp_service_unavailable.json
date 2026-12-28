@@ -1,0 +1,32 @@
+{
+  "ctx": {
+    "incident_id": "fx-gcp-unavailable",
+    "run_id": "fx-gcp-unavailable",
+    "version": 1,
+    "signal": {"run_id": "fx-gcp-unavailable", "signal": "task_failure", "task": "load", "timestamp": "2026-02-03T12:00:00Z"},
+    "review_question": null,
+    "report": {
+      "incident_id": "fx-gcp-unavailable",
+      "run_id": "fx-gcp-unavailable",
+      "signal": {"run_id": "fx-gcp-unavailable", "signal": "task_failure", "task": "load", "timestamp": "2026-02-03T12:00:00Z"},
+      "status": "confirmed",
+      "root_cause": "BigQuery service events show the analytics service was unavailable during the load window.",
+      "confidence": 0.8,
+      "severity": "high",
+      "first_affected_component": "load",
+      "evidence": [
+        {"evidence_id": "e1", "run_id": "fx-gcp-unavailable", "source": "gcp_bigquery_job", "observed_at": "2026-02-03T12:00:10Z", "locator": "job#bq-991", "payload": {"job_id": "bq-991", "state": "DONE", "error_result": {"reason": "serviceUnavailable", "message": "Backend error"}}},
+        {"evidence_id": "e2", "run_id": "fx-gcp-unavailable", "source": "gcp_service_events", "observed_at": "2026-02-03T12:00:09Z", "locator": "servicehistory#2026-02-03", "payload": {"service": "bigquery.googleapis.com", "events": [{"type": "SERVICE_UNAVAILABLE", "start": "2026-02-03T11:58:00Z", "end": "2026-02-03T12:05:00Z"}]}},
+        {"evidence_id": "e3", "run_id": "fx-gcp-unavailable", "source": "prefect_logs", "observed_at": "2026-02-03T12:00:11Z", "locator": "task.log#line:9", "payload": {"status": "failed", "log_text": "google.api_core.exceptions.ServiceUnavailable: 503"}}
+      ],
+      "dependencies": [["transform", "load"], ["load", "bigquery_dataset"], ["bigquery_dataset", "analytics_consumers"]],
+      "read_only_enforced": true,
+      "applied": false,
+      "missing_evidence": [],
+      "rca": {"causal_chain": [
+        {"description": "BigQuery service outage window covers the failed load attempt.", "component": "bigquery_dataset", "evidence_ids": ["e1", "e2", "e3"]}
+      ]},
+      "environment": "fixture"
+    }
+  }
+}
