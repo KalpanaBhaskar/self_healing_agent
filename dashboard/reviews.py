@@ -46,6 +46,35 @@ class Reviews:
             except (ValueError, FileNotFoundError):
                 logging.warning("Could not resume missing report %s", marker.stem)
 
+        # The decision log survives a restart even between recording and queuing.
+        for item in self.decisions.list_decisions():
+            if item["decision"] == REQUEST:
+                try:
+                    self.follow_up(item["run_id"], item["package_version"])
+                except (ValueError, FileNotFoundError):
+                    logging.warning("Cannot resume review for %s", item["run_id"])
+
+    def follow_up(self, rid, parent):
+        with self.lock:
+            p = self.load(rid, parent)
+            inc = p["ctx"]["incident_id"]
+            handoff = self.returns.get_return_handoff(inc, rid, parent)
+            if not handoff:
+                self.returns.ensure_return_for_decision(p, self.decisions)
+                handoff = self.returns.get_return_handoff(inc, rid, parent)
+            if handoff["status"] == "linked" or self.jobs.get(rid) == "pending":
+                return
+            version = handoff["next_version"]
+            if version != parent + 1 or not handoff["read_only"]:
+                raise ValueError("Unexpected return handoff")
+            # Recover a crash between publishing the report and linking the log.
+            if self.file(rid, version).exists():
+                self.returns.link_child_package(self.load(rid, version), parent_version=parent)
+                return
+            ctx = context(p["ctx"]["report"], version, handoff["review_question"])
+            self.jobs[rid] = "pending"
+            self.worker.submit(self.generate, rid, ctx, parent)
+
     def busy(self):
         with self.lock:
             return "pending" in self.jobs.values()
@@ -70,37 +99,40 @@ class Reviews:
                 raise FileNotFoundError
             marker = self.folder / (rid + ".pending")
             publish(marker, json.dumps(group, default=str))
-            self.jobs[rid] = "pending"
-            self.worker.submit(self.generate, source, marker)
-
-    def generate(self, source, marker):
-        rid = marker.stem
-        try:
             report = json.loads(source.read_text(encoding="utf8"))
             if report["run_id"] != rid:
                 raise ValueError("Mismatched report")
             group = json.loads(marker.read_text(encoding="utf8"))
             if group:
                 report["incident_group"] = group
-            result = assemble(context(report), analyze, advise, package)
+            ctx = context(report)
+            self.jobs[rid] = "pending"
+            self.worker.submit(self.generate, rid, ctx)
+
+    def generate(self, rid, ctx, parent=None):
+        try:
+            result = assemble(ctx, analyze, advise, package)
             meta = result["advice"]["metadata"]
             if meta["error"] or not meta["token_usage"]["total_tokens"]:
                 code = re.search(r"HTTP [0-9]{3}", str(meta["error"]))
                 raise RuntimeError(code.group() if code else "Groq unavailable")
-            path = self.file(rid, 1)
+            path = self.file(rid, ctx["version"])
             data = json.dumps(result, indent=2, allow_nan=False)
-            publish(path.with_suffix(".html"), render_readable_export(result))
-            publish(path, data)
-            status = None
+            readable = render_readable_export(result)
+            with self.lock:
+                publish(path, data)
+                publish(path.with_suffix(".html"), readable)
+                if parent:
+                    self.returns.link_child_package(result, parent_version=parent)
+                self.jobs.pop(rid, None)
         except Exception as exc:
             logging.warning("Level 2 review failed for %s (%s)", rid, str(exc) if isinstance(exc, RuntimeError) else type(exc).__name__)
             status = "rate_limit" if str(exc) == "HTTP 429" else "failed"
-        with self.lock:
-            marker.unlink(missing_ok=True)
-            if status:
+            with self.lock:
                 self.jobs[rid] = status
-            else:
-                self.jobs.pop(rid, None)
+        finally:
+            if not parent:
+                (self.folder / (rid + ".pending")).unlink(missing_ok=True)
 
     def load(self, rid, version):
         p = json.loads(self.file(rid, version).read_text(encoding="utf8"))
@@ -123,16 +155,41 @@ class Reviews:
                 reason=form["reason"], review_question=form.get("review_question") or None,
                 current_version=version)
             if saved["decision"] == REQUEST:
-                self.returns.ensure_return_for_decision(p, self.decisions)
+                self.follow_up(rid, version)
 
     def page(self, rid, version):
         p = self.load(rid, version)
         incident = p["ctx"]["incident_id"]
         decision = self.decisions.get_decision(incident, rid, version)
-        if decision and decision["decision"] == REQUEST:
-            if not self.returns.get_return_handoff(incident, rid, version):
-                self.returns.ensure_return_for_decision(p, self.decisions)
+        latest = self.latest(rid)
+        links = " · ".join(
+            f'<a href="/review/{rid}/v/{n}">v{n}</a>' if n != version else f"<strong>v{n}</strong>"
+            for n in range(1, latest + 1))
+        progress = ""
+        if decision and decision["decision"] == REQUEST and latest == version:
+            job = self.jobs.get(rid)
+            if job == "pending":
+                progress = f'<p>Checking the saved evidence for v{version+1}. This page refreshes automatically.</p>'
+            else:
+                message = "Groq reached its rate limit. Wait a minute." if job == "rate_limit" else "Follow-up incomplete."
+                progress = f"""<p>{message} Your question is saved.</p>
+                <form method="post" action="/review/retry">
+                <input type="hidden" name="run_id" value="{rid}">
+                <input type="hidden" name="package_version" value="{version}">
+                <button>Retry investigation</button></form>"""
+        answer = ""
+        if version > 1:
+            old = self.load(rid, version - 1)["advice"]
+            advice = p["advice"]
+            answer = f"""<h2>Follow-up on v{version-1}</h2>
+            <strong>{html.escape(p["ctx"]["review_question"])}</strong>
+            <p>{html.escape(advice["rationale"])}</p>
+            <p>Previous action · {html.escape(old["action"])}<br>
+            Current action · {html.escape(advice["action"])}</p>
+            <small>Based on the original run’s saved evidence.</small>"""
         page = render_versioned_review_page_html(p, self.decisions, self.returns)
+        if progress and job == "pending":
+            page = page.replace("</head>", f'<meta http-equiv="refresh" content="5;url=/review/{rid}"></head>', 1)
         meta = p["advice"]["metadata"]
         check = "Verification passed" if meta["verification_passed"] else "Verification inconclusive — check the evidence"
         labels = {"approve":"Approved", "reject":"Rejected", REQUEST:"More investigation requested"}
@@ -145,7 +202,7 @@ class Reviews:
         <a href="/api{base}" download>Download JSON</a> ·
         <a href="#human-review-decisions">Review decision</a>
         <p>Groq · {html.escape(meta['model_name'])} · {meta['token_usage']['total_tokens']} tokens · {check}</p>
-        <strong>{html.escape(status or ('No decision required' if p['approval_status'] == 'not_required_false_alarm' else 'Review the evidence below'))}</strong> · No changes applied</section>"""
+        <strong>{html.escape(status or ('No decision required' if p['approval_status'] == 'not_required_false_alarm' else 'Review the evidence below'))}</strong> · No changes applied<p>Versions · {links}</p>{progress}{answer}</section>"""
         return page.replace('<section class="card" id="incident-overview">', nav + '<section class="card" id="incident-overview">', 1)
 
 
@@ -165,7 +222,7 @@ class ReviewRoutes:
         host = self.headers.get("Host","")
         if host not in ("localhost:8501", "127.0.0.1:8501") or self.headers.get("Origin") != "http://"+host:
             return self.send_error(403)
-        if path not in ("/review/decision", "/review/generate"):
+        if path not in ("/review/decision", "/review/generate", "/review/retry"):
             return self.send_error(404)
         if self.headers.get_content_type() != "application/x-www-form-urlencoded":
             return self.send_error(415)
@@ -179,7 +236,9 @@ class ReviewRoutes:
             rid = form["run_id"]
             if len(form) != len(pairs) or not re.fullmatch(ID, rid):
                 raise ValueError
-            if path == "/review/generate":
+            if path == "/review/retry":
+                self.reviews.follow_up(rid, int(form["package_version"]))
+            elif path == "/review/generate":
                 self.reviews.submit(rid, self.groups().get(rid))
             else:
                 self.reviews.decide(form)
@@ -216,9 +275,11 @@ class ReviewRoutes:
                              lineage=store.returns.get_lineage(inc,rid,decision_log=store.decisions))
                 return self.reply(json.dumps(p, indent=2), mime="application/json")
             if not api and suffix == "/export":
-                path = store.file(rid,version)
-                if path.exists():
-                    return self.reply(path.with_suffix(".html").read_text(encoding="utf8"))
+                p = store.load(rid, version)
+                path = store.file(rid, version).with_suffix(".html")
+                if not path.exists():
+                    return self.reply(render_readable_export(p))
+                return self.reply(path.read_text(encoding="utf8"))
             if not api and not suffix:
                 return self.reply(store.page(rid,version))
             return self.send_error(404)

@@ -6,7 +6,7 @@ answers or example payloads.
 
 from __future__ import annotations
 
-PROMPT_VERSION = "l2-advice-prompts-v1.0"
+PROMPT_VERSION = "l2-advice-prompts-v1.1"
 
 SYSTEM_PROMPT = """You are a read-only Level 2 AI Recommendation advisor for a self-healing data platform.
 
@@ -61,6 +61,9 @@ Missing evidence reported:
 Impact analysis summary:
 {impact_summary_json}
 
+For a follow-up, start the rationale with a direct answer to the reviewer's question.
+Re-check the relevant evidence and cite its exact IDs. If it cannot answer the question,
+say what is unknown and what specific evidence is needed. Never claim to have collected new data.
 Optional human review question:
 {review_question_block}
 

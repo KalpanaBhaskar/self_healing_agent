@@ -368,6 +368,7 @@ def render_readable_export(package: dict) -> str:
       ("Action", advice.get("action")),
       ("Target", advice.get("target")),
       ("Proposal", advice.get("proposal")),
+      ("Review question", ctx.get("review_question")),
       ("Rationale", advice.get("rationale")),
   ])}
 </section>

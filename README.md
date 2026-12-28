@@ -10,8 +10,10 @@ Open [the dashboard](http://127.0.0.1:8501) and select a completed investigation
 
 1. Check the incident summary and uncertainties. Expand **Impact and Affected Components** to distinguish observed impact from possible impact.
 2. Inspect the proposal, risks, validation steps, rollback plan and evidence references. The model receives shortened excerpts. The local report retains the full evidence.
-3. Use **Review decision** to enter your name and reason. Requesting further investigation also requires a question. Each version accepts one decision. False alarms require none. A decision records your assessment and never executes a fix. A return saves the handoff for the next investigation. Automatic follow-up is pending.
+3. Use **Review decision** to enter your name and reason. Requesting further investigation also requires a question. Each version accepts one decision. False alarms require none. A decision records your assessment and never executes a fix. Choose **Request more investigation** to queue another analysis. The worker rechecks the saved evidence and asks Groq to address the question. It does not fetch new telemetry or run a fix. The latest page refreshes until the next version is ready. Select a version number to compare the reports. If the model is unavailable, use **Retry investigation** after the quota recovers. The original decision and report remain unchanged.
 4. Reopen the review to see decision history. JSON and HTML downloads reflect the original package. The separate history is available at `/api/review/{run_id}/history`.
+
+To repeat a lab scenario, run the same command again (for example, `./Run-FailureLab.ps1 -Case lookup`). A fresh run has its own ID. Matching failures within the grouping window (default 10 minutes from the lead run) can share an investigation. To get an independent decision, use a new run outside that window. An approved or rejected package stays closed.
 
 Local files live in `output/integrated/level2/` with one JSON and HTML pair per version. Decisions and returns share `output/integrated/review.sqlite3`. Keep this local-only dashboard private. Reviewer names are self-reported.
 

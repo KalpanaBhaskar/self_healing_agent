@@ -71,10 +71,36 @@ class ReviewTest(TestCase):
 
     def test_return(self):
         self.assertEqual(self.post(decision="request_more_investigation"),422)
-        self.assertEqual(self.post(decision="request_more_investigation",review_question="Why?"),303)
-        self.assertIn("Why?", self.http.get(self.url).text)
+        original = self.path.read_bytes()
+        advice = json.loads(original)["advice"]
+        with patch("dashboard.reviews.advise", return_value=advice) as model:
+            self.assertEqual(self.post(decision="request_more_investigation",review_question="Why?"),303)
+            self.store.worker.submit(lambda: None).result(timeout=10)
+            self.assertEqual(model.call_args.args[0]["review_question"], "Why?")
+            self.assertEqual(model.call_args.args[0]["version"], 2)
+            self.store.follow_up(self.rid, 1)
+            model.assert_called_once()
         item = self.store.returns.get_return_handoff(self.form["incident_id"],self.rid,1)
-        self.assertEqual(item["next_version"],2)
+        self.assertEqual(item["status"], "linked")
+        self.assertEqual(self.path.read_bytes(), original)
+        self.assertIn("Follow-up on v1", self.http.get(self.url).text)
+        self.assertIn("Why?", self.http.get(self.url+"/v/2/export").text)
+        self.assertIn("Reviewer identity", self.http.get(self.url).text)
+        self.assertEqual(self.post(),409)
+        self.assertEqual(self.post(package_version="2"),303)
+
+    def test_follow_up_retry(self):
+        advice = json.loads(self.path.read_bytes())["advice"]
+        failed = {**advice, "metadata":{"error":"HTTP 429"}}
+        with patch("dashboard.reviews.advise", side_effect=[failed,advice]):
+            self.assertEqual(self.post(decision="request_more_investigation",review_question="Why?"),303)
+            self.store.worker.submit(lambda: None).result(timeout=10)
+            self.assertIn("Retry investigation", self.http.get(self.url).text)
+            self.assertEqual(self.store.latest(self.rid),1)
+            self.assertEqual(self.http.post("/review/retry",data=self.form).status_code,303)
+            self.store.worker.submit(lambda: None).result(timeout=10)
+        self.assertEqual(self.store.latest(self.rid),2)
+        self.assertEqual(len(self.store.decisions.list_decisions()),1)
 
     def test_false_alarm(self):
         self.prepare("false_alarm")
