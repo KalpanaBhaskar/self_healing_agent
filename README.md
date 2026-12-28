@@ -1,6 +1,6 @@
 # Current • Evidence-backed incident investigation
 
-**SHAASTRA 2027 · Self-Healing Platform · Level 2**
+**SHAASTRA 2027 · Self-Healing Platform**
 
 **Submission documents** &nbsp; [Architecture for Levels 1 and 2 (PDF, 4 pages)](docs/Current_Architecture.pdf) &nbsp; | &nbsp; [AI usage declaration (PDF, 2 pages)](docs/Current_AI_Usage.pdf)
 
